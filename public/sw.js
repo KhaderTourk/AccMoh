@@ -1,5 +1,5 @@
 /* AccMa CP Service Worker — offline shell for control panel */
-const CACHE = 'accma-cp-v4';
+const CACHE = 'accma-cp-v5';
 const SHELL = [
   '/assets/css/cp.css',
   '/assets/js/cp-offline.js',
@@ -34,6 +34,11 @@ self.addEventListener('fetch', (event) => {
 
   // Never cache API — always network (fresh financial data)
   if (url.pathname.startsWith('/cp/api/') || url.pathname.startsWith('/api/')) {
+    return;
+  }
+
+  // Login/logout pages carry a one-time CSRF token: never cache or serve them from cache
+  if (url.pathname === '/cp/login' || url.pathname === '/cp/logout') {
     return;
   }
 

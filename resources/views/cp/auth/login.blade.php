@@ -113,7 +113,9 @@
                 var btn = form.querySelector('.auth-submit');
                 if (btn) btn.classList.add('is-loading');
             });
-            window.addEventListener('pageshow', function () {
+            window.addEventListener('pageshow', function (e) {
+                // Restored from back/forward cache → its CSRF token may be stale: reload.
+                if (e.persisted) { window.location.reload(); return; }
                 var btn = document.querySelector('.auth-submit');
                 if (btn) btn.classList.remove('is-loading');
             });

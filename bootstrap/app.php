@@ -45,5 +45,34 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        // Expired/stale CSRF token (old login tab, back button after logout, super-admin
+        // logout in another tab...). Instead of the bare "419 Page Expired" page, send the
+        // user back to a fresh form with a clear message so a second try just works.
+        $exceptions->render(function (\Illuminate\Session\TokenMismatchException $e, \Illuminate\Http\Request $request) {
+            if ($request->expectsJson()) {
+                return null;
+            }
+
+            // Logout with an expired token: the intent is clear, finish the logout.
+            if ($request->is('cp/logout', 'super/logout')) {
+                \Illuminate\Support\Facades\Auth::logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                return redirect()->route($request->is('super/*') ? 'super.login' : 'cp.login');
+            }
+
+            $request->session()->regenerateToken();
+            $message = 'انتهت صلاحية الصفحة. أعد المحاولة الآن.';
+
+            if ($request->is('cp/login', 'super/login')) {
+                return redirect()->route($request->is('super/*') ? 'super.login' : 'cp.login')
+                    ->withInput($request->only('email'))
+                    ->withErrors(['email' => $message]);
+            }
+
+            return back()
+                ->withInput($request->except('password', 'password_confirmation', '_token'))
+                ->withErrors(['csrf' => $message]);
+        });
     })->create();

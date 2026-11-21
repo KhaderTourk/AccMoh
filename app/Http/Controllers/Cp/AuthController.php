@@ -17,7 +17,8 @@ class AuthController extends Controller
 
             return redirect()->route('cp.dashboard');
         }
-        return view('cp.auth.login');
+        return response()->view('cp.auth.login')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     }
 
     public function login(Request $request)
