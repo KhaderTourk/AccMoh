@@ -2544,3 +2544,13 @@ html.dark .mp-days button { background: #081925; border-color: #2a4660; }
 .mp-link { border: 0; background: none; padding: 0; margin-inline-start: .4rem; font: inherit; font-size: .78rem; font-weight: 600; color: #FB005B; cursor: pointer; }
 .mp-hint { margin: 0 0 .85rem; }
 .mp-dd-menu { max-height: 240px; overflow: auto; }
+
+/* حركة بدون درج بصفحة الشخص (قرار 1/12/2026) */
+.cl-menu.cs-menu button.cs-nd-debit { color: var(--cp-primary); font-weight: 600; }
+.cl-menu.cs-menu button.cs-nd-credit { color: var(--cp-in); font-weight: 600; }
+.cs-nd-intro { border-radius: var(--cp-radius); padding: .75rem .9rem; font-size: .85rem; line-height: 1.75; margin: 0 1.25rem .9rem; color: var(--cp-text); }
+.cs-nd-intro b { display: block; margin-bottom: .15rem; }
+.cs-nd-intro.debit { background: rgba(var(--cp-primary-rgb), .07); }
+.cs-nd-intro.credit { background: rgba(5, 150, 105, .08); }
+.cs-tag { display: inline-block; font-size: .68rem; font-weight: 500; color: var(--cp-muted); background: var(--cp-line); border-radius: 6px; padding: .05rem .4rem; margin-inline-start: .3rem; vertical-align: middle; }
+html.dark .cs-nd-intro.debit { background: rgba(var(--cp-primary-rgb), .14); } html.dark .cs-nd-intro.credit { background: rgba(5, 150, 105, .16); }

@@ -40,8 +40,11 @@ class PartyBalanceMemoController extends Controller
     public function store(Request $request, PartyBalanceMemoService $service)
     {
         $memo = $service->create($this->validated($request));
+        $msg = $memo->reason === BalanceMemoReason::NoDrawer
+            ? 'انسجلت الحركة على رصيده بدون ما يتحرّك أي درج.'
+            : 'تم تسجيل الرصيد المرحّل دون تحريك الصندوق.';
 
-        return redirect($this->redirectTo($memo))->with('success', 'تم تسجيل الرصيد المرحّل دون تحريك الصندوق.');
+        return redirect($this->redirectTo($memo))->with('success', $msg);
     }
 
     public function transferCreate(Request $request)
@@ -111,10 +114,16 @@ class PartyBalanceMemoController extends Controller
             'reason' => ['required', Rule::in([
                 BalanceMemoReason::Opening->value,
                 BalanceMemoReason::YearRollover->value,
+                BalanceMemoReason::NoDrawer->value,
             ])],
         ], [
             'party_key.required' => 'اختر الجهة.',
         ]);
+
+        // «بدون درج»: البيان إجباري (شو الخدمة أو المنتج)
+        if ($data['reason'] === BalanceMemoReason::NoDrawer->value && blank($data['notes'] ?? null)) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['notes' => 'اكتب البيان: شو الخدمة أو المنتج.']);
+        }
 
         if ($memo) {
             $data['party_type'] = $memo->party_type;

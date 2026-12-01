@@ -217,4 +217,32 @@ class PartyBalanceMemoTest extends TestCase
         $this->assertSame('300.00', $target->fresh()->netAmount($this->ils->id));
         $this->get(route('cp.persons.show', $source))->assertOk()->assertSee('ترحيل من حساب');
     }
+
+    public function test_person_no_drawer_movement_changes_balance_only(): void
+    {
+        $person = Person::query()->create(['name' => 'أبو أحمد', 'is_active' => true]);
+        $ledgerBefore = LedgerEntry::query()->count();
+        $cashBefore = app(BalanceService::class)->totalCash($this->ils->id);
+        $base = ['party_key' => 'person:'.$person->id, 'party_type' => 'person', 'party_id' => $person->id, 'reason' => 'no_drawer', 'currency_id' => $this->ils->id, 'memo_date' => '1/12/2026'];
+
+        // البيان إجباري
+        $this->actingAs($this->user)->post(route('cp.balance-memos.store'), $base + ['direction' => 'owed_to_us', 'amount' => 100])
+            ->assertSessionHasErrors('notes');
+
+        $this->actingAs($this->user)->post(route('cp.balance-memos.store'), $base + ['direction' => 'owed_to_us', 'amount' => 100, 'notes' => 'تصميم بوستر'])
+            ->assertRedirect();
+        $this->actingAs($this->user)->post(route('cp.balance-memos.store'), $base + ['direction' => 'owed_by_us', 'amount' => 60, 'notes' => 'صيانة لابتوب'])
+            ->assertRedirect();
+
+        $this->assertSame('40.00', $person->fresh()->netAmount($this->ils->id));
+        $this->assertSame($ledgerBefore, LedgerEntry::query()->count());
+        $this->assertSame($cashBefore, app(BalanceService::class)->totalCash($this->ils->id));
+
+        $page = $this->actingAs($this->user)->get(route('cp.persons.show', $person));
+        $page->assertOk()->assertSee('مدين · عليه · بدون درج')->assertSee('تصميم بوستر');
+
+        $memo = PartyBalanceMemo::query()->where('notes', 'صيانة لابتوب')->firstOrFail();
+        $this->assertSame(BalanceMemoReason::NoDrawer, $memo->reason);
+        $this->actingAs($this->user)->get(route('cp.balance-memos.edit', $memo))->assertOk()->assertSee('تعديل حركة بدون درج');
+    }
 }

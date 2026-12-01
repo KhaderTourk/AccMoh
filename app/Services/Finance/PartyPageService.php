@@ -84,6 +84,23 @@ class PartyPageService
         foreach ($party->balanceMemos()->with('currency')->get() as $m) {
             $owed = $m->owedToUsDelta();
             $transfer = $m->reason === BalanceMemoReason::AccountTransfer;
+            if ($m->reason === BalanceMemoReason::NoDrawer) {
+                // «مدين/دائن · بدون درج»: البيان هو العنوان، والحركة بمجموعة زرها (قرار 1/12/2026)
+                $delta = $isPerson ? $owed : Money::neg($owed);
+                $debit = (float) $owed > 0;
+                $rows->push($this->row('memo', $m, $m->memo_date, $m->amount, $m->currency, '', $delta) + [
+                    'group' => $isPerson ? ($debit ? 'g1' : 'g2') : 'other',
+                    'kind' => ($debit ? 'مدين · عليه' : 'دائن · إله').' · بدون درج',
+                    'title' => (string) $m->notes,
+                    'tag' => 'بدون درج',
+                    'icon' => 'sync_alt',
+                    'edit' => route('cp.balance-memos.edit', $m),
+                    'delete' => route('cp.balance-memos.destroy', $m),
+                    'fx' => null,
+                ]);
+
+                continue;
+            }
             $rows->push($this->row('memo', $m, $m->memo_date, $m->amount, $m->currency, $m->notes, $isPerson ? $owed : Money::neg($owed)) + [
                 'group' => 'other',
                 'kind' => $transfer ? 'تحويل رصيد' : 'رصيد سابق',
