@@ -1249,3 +1249,56 @@ body.bs .cp-main .cl2 .cl-search input[type=search]:not([type=hidden]):not([type
 /* اسم بكروت الرأس = رابط لملفه (15/11/2026) */
 body.bs .cl2-hlink { color: inherit; text-decoration: none; border-bottom: 1px dashed currentColor; }
 body.bs .cl2-hlink:hover { color: var(--bs-pink, #FB005B); border-bottom-style: solid; }
+
+/* ——— مطابقة الدرج «طابق الرصيد» (صورة المطابقة نسخة 2، 6/12/2026) ——— */
+.rc-btn { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 16px; border: 1px solid var(--bs-navy); border-radius: 12px; background: var(--bs-navy); color: #fff; font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.rc-state { margin: 0 0 16px; padding: 12px 16px; border-radius: 14px; background: var(--bs-surface); border: 1px solid var(--bs-line); font-size: .9rem; }
+.rc-state > b { display: block; }
+.rc-state > small { display: block; margin-top: 2px; color: var(--bs-muted); font-size: .78rem; }
+.rc-state.ok > b { color: var(--bs-credit); }
+.rc-state.new { background: var(--bs-pink-soft); border-color: transparent; }
+.rc-state.new > b { color: var(--bs-pink); }
+.rc-eq { margin-top: 10px; padding: 8px 12px; border-radius: 10px; background: var(--bs-surface); font-size: .82rem; }
+.rc-eq > div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.rc-eq > div > span { color: var(--bs-muted); }
+.rc-eq > div.tot { border-top: 1px solid var(--bs-line); margin-top: 3px; padding-top: 6px; }
+.rc-eq > div.tot > span { color: var(--bs-fg); font-weight: 600; }
+.rc-eq b { font-weight: 700; text-align: left; }
+.rc-sh { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 10px 20px 6px; border-top: 1px solid var(--bs-line); font-size: .85rem; }
+.rc-sh > span { color: var(--bs-muted); font-size: .76rem; }
+.rc-tag { display: inline-block; margin-inline-start: 6px; padding: 1px 7px; border-radius: 6px; font-style: normal; font-size: .7rem; font-weight: 500; background: var(--bs-chip); color: var(--bs-fg); vertical-align: middle; }
+.rc-tag.p { background: var(--bs-pink-soft); color: var(--bs-pink); }
+.rc-line { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--bs-line); color: var(--bs-credit); font-size: .8rem; font-weight: 700; white-space: nowrap; overflow: hidden; }
+.rc-line::before, .rc-line::after { content: ""; flex: 1; min-width: 12px; border-top: 2px dashed currentColor; opacity: .35; }
+.rc-old { opacity: .55; }
+.rc-mini { display: block; font-size: .76rem; font-weight: 500; margin: 2px 0 4px; }
+.rc-mini.ok { color: var(--bs-credit); }
+.rc-mini.new { color: var(--bs-pink); }
+.rc-mini.none { color: var(--bs-muted); }
+.rc-sub { margin: 0 0 12px; color: var(--bs-muted); font-size: .85rem; }
+.rc-grid { display: grid; grid-template-columns: 56px 1fr 1.2fr 64px; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--bs-line); font-size: .9rem; }
+.rc-grid.rc-gh { padding-top: 0; color: var(--bs-muted); font-size: .76rem; }
+.rc-grid > span[dir] { text-align: left; font-variant-numeric: tabular-nums; }
+.rc-in { text-align: left; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rc-in.bad { border-color: var(--bs-pink); color: var(--bs-pink); }
+.rc-st { text-align: center; font-weight: 800; font-size: .85rem; }
+.rc-st.ok { color: var(--bs-credit); }
+.rc-st.no { color: var(--bs-pink); }
+.rc-res { margin-top: 14px; padding: 12px 14px; border-radius: 12px; font-size: .88rem; line-height: 1.75; }
+.rc-res b { display: block; }
+.rc-res.ok { background: color-mix(in srgb, var(--bs-credit) 12%, transparent); }
+.rc-res.no { background: var(--bs-pink-soft); }
+.rc-res.no b { color: var(--bs-pink); }
+.tw-pri.rc-save:not(:disabled) { background: var(--bs-credit); }
+.tw-foot [hidden] { display: none !important; }
+@media (max-width: 720px) {
+    .rc-btn { height: 38px; padding: 0 12px; font-size: .85rem; }
+    .rc-btn span { display: none; }
+    .rc-sh, .rc-line { padding-inline: 16px; }
+    .rc-grid { grid-template-columns: 48px 1fr 1.3fr 52px; gap: 8px; }
+}
+.rg-opt { display: block; width: 100%; margin-top: 8px; padding: 11px 14px; border: 1px solid var(--bs-line); border-radius: 12px; background: var(--bs-surface); color: var(--bs-fg); font: inherit; font-size: .88rem; text-align: right; cursor: pointer; }
+.rg-opt.on { border: 2px solid var(--bs-navy); padding: 10px 13px; }
+.rg-opt b { display: block; }
+.rg-opt small { display: block; margin-top: 2px; color: var(--bs-muted); font-size: .76rem; }
+.rc-dialog .rc-res { margin: 0 0 6px; }

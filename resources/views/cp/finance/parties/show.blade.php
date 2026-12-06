@@ -399,6 +399,8 @@
     const seg = (a, b) => `<div class="cl-seg cs-dir" id="xDir"><button type="button" class="on" data-d="${a[0]}">${a[1]}</button><button type="button" data-d="${b[0]}">${b[1]}</button></div>`;
     function monthLabel() { const d = new Date(D.today + 'T00:00:00'); return (d.getMonth() + 1) + '/' + d.getFullYear(); }
 
+    // تنبيه الدفعة القديمة بيسأل عن نوع الحركة المفتوحة (6/12/2026)
+    window.cpReconKind = () => tx && tx.kind;
     function openTx(kind, opt) {
         // الأشخاص: مدين ودائن (بدرج أو بدون) بنموذج المبلغ الموحّد تبع الزبائن (1/12/2026)
         if (PERSON && ['give', 'take', 'ndDebit', 'ndCredit'].includes(kind)) { openP(kind, opt); return; }
@@ -889,4 +891,5 @@
     }
 })();
 </script>
+@include('cp.partials.recon-guard')
 @endsection
