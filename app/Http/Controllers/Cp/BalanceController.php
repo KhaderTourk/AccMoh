@@ -64,9 +64,16 @@ class BalanceController extends Controller
                 $ils += Rates::toIls($sum, $c->code);
             }
             $total += $ils;
-            $cp = DrawerCheckpoint::get($method->id);
-            $cards[] = ['method' => $method, 'ils' => round($ils, 2), 'currencies' => $byCurrency, 'byFund' => $byFund,
-                'recon' => $cp ? ['at' => DrawerCheckpoint::at($cp), 'new' => DrawerCheckpoint::newCount($method->id, $cp)] : null];
+            // حالة المطابقة لكل عملة لحال (7/12/2026): العملة اللي رصيدها صفر وما إلها مطابقة ما بتطلع.
+            $recon = [];
+            foreach ($byCurrency as $bc) {
+                $cp = DrawerCheckpoint::get($method->id, $bc['code']);
+                if (! $cp && $bc['zero']) {
+                    continue;
+                }
+                $recon[] = ['name' => $bc['name'], 'at' => $cp ? DrawerCheckpoint::at($cp) : null, 'new' => DrawerCheckpoint::newCount($method->id, $bc['id'], $cp)];
+            }
+            $cards[] = ['method' => $method, 'ils' => round($ils, 2), 'currencies' => $byCurrency, 'byFund' => $byFund, 'recon' => $recon];
         }
 
         $wizard = $this->wizardData($cards, $snapshot);
@@ -138,12 +145,18 @@ class BalanceController extends Controller
             ->get();
 
         // نقطة المطابقة (6/12/2026): بدون فلتر، الحركات بعد المطابقة فوق حسب وقت الإدخال، وتحت الخط الدفتر لحد المطابقة.
-        $cp = DrawerCheckpoint::get($method->id);
-        $split = $cp && ! $from && ! $to && ! $cur;
+        $cps = [];
+        foreach ($snapshot['currencies'] as $c) {
+            if ($cp = DrawerCheckpoint::get($method->id, $c->code)) {
+                $cps[$c->id] = $cp;
+            }
+        }
+        $split = $cps && ! $from && ! $to && (! $cur || isset($cps[$cur->id]));
         $fresh = [];
         if ($split) {
-            $fresh = $entries->filter(fn ($e) => $e->id > $cp['entry_id'])->sortByDesc('id')->values()->all();
-            $entries = $entries->filter(fn ($e) => $e->id <= $cp['entry_id'])->values();
+            $isNew = fn ($e) => isset($cps[$e->currency_id]) && $e->id > $cps[$e->currency_id]['entry_id'];
+            $fresh = $entries->filter($isNew)->sortByDesc('id')->values()->all();
+            $entries = $entries->reject($isNew)->values();
         }
 
         $running = [];
@@ -176,26 +189,25 @@ class BalanceController extends Controller
             $r['text'] = \App\Support\LedgerText::for($r['entry']);
         }
         unset($r);
-        $freshRows = array_map(fn ($e) => ['entry' => $e, 'text' => \App\Support\LedgerText::for($e)], $fresh);
+        // صرف بين عملتين بنفس العملية: وسم «صرف» عشان العملتين لازم يتطابقوا مع بعض (7/12/2026).
+        $fxGroups = $fresh ? LedgerEntry::query()->whereIn('group_id', collect($fresh)->pluck('group_id')->filter()->unique())
+            ->selectRaw('group_id, COUNT(DISTINCT currency_id) as n')->groupBy('group_id')->having('n', '>', 1)->pluck('group_id')->all() : [];
+        $freshRows = array_map(fn ($e) => ['entry' => $e, 'text' => \App\Support\LedgerText::for($e), 'fx' => in_array($e->group_id, $fxGroups, true)], $fresh);
 
-        // المعادلة: رصيد آخر مطابقة + مجموع الجديد = رصيد النظام هلقيت، لكل عملة.
-        $recon = null;
-        if ($cp) {
-            $newCount = DrawerCheckpoint::newCount($method->id, $cp);
-            $newSum = LedgerEntry::query()->where('payment_method_id', $method->id)->where('id', '>', $cp['entry_id'])
-                ->selectRaw('currency_id, SUM(amount) as s')->groupBy('currency_id')->pluck('s', 'currency_id');
-            $eq = [];
-            foreach ($snapshot['currencies'] as $c) {
-                $was = (float) ($cp['bal'][$c->code] ?? 0);
-                $add = (float) ($newSum[$c->id] ?? 0);
-                $now = (float) (collect($cards)->firstWhere('currency.id', $c->id)['amount'] ?? 0);
-                if (abs($was) < 0.005 && abs($add) < 0.005 && abs($now) < 0.005) {
-                    continue;
-                }
-                $eq[] = ['currency' => $c, 'was' => $was, 'add' => $add, 'now' => $now];
+        // حالة كل عملة: آخر مطابقة + مجموع الجديد = رصيد النظام هلقيت.
+        $recon = [];
+        foreach ($snapshot['currencies'] as $c) {
+            $cp = $cps[$c->id] ?? null;
+            $now = (float) (collect($cards)->firstWhere('currency.id', $c->id)['amount'] ?? 0);
+            if (! $cp && abs($now) < 0.005) {
+                continue;
             }
-            $recon = ['at' => DrawerCheckpoint::at($cp), 'new' => $newCount, 'eq' => $eq, 'bal' => $cp['bal']];
+            $add = $cp ? (float) LedgerEntry::query()->where('payment_method_id', $method->id)->where('currency_id', $c->id)
+                ->where('id', '>', $cp['entry_id'])->sum('amount') : 0.0;
+            $recon[] = ['currency' => $c, 'cp' => $cp, 'at' => $cp ? DrawerCheckpoint::at($cp) : null,
+                'new' => DrawerCheckpoint::newCount($method->id, $c->id, $cp), 'was' => $cp['bal'] ?? 0.0, 'add' => $add, 'now' => $now];
         }
+
         $wizard = $this->wizardData($this->methodCards($snapshot, $funds), $snapshot);
 
         return view('cp.finance.balances.show', [
@@ -224,23 +236,40 @@ class BalanceController extends Controller
     public function reconcile(Request $request, PaymentMethod $method, BalanceService $balances)
     {
         $currencies = Currency::query()->active()->get();
-        $data = $request->validate(['actual' => ['required', 'array'], 'actual.*' => ['required', 'numeric']],
-            ['actual.*.required' => 'اكتب الموجود بكل عملة.', 'actual.*.numeric' => 'اكتب رقم.']);
+        $data = $request->validate(['actual' => ['required', 'array'], 'actual.*' => ['nullable', 'numeric']], ['actual.*.numeric' => 'اكتب رقم.']);
 
-        $bal = [];
+        // كل عملة لحال (7/12/2026): الفاضية ما بتتغيّر، المطابقة بتنحفظ، واللي فيها فرق ما بتنحفظ.
+        $saved = [];
+        $diffs = [];
         foreach ($currencies as $c) {
-            $have = (float) $balances->drawerCash($method->id, $c->id);
-            $actual = round((float) ($data['actual'][$c->code] ?? 0), 2);
-            if (abs($actual - $have) >= 0.005) {
-                throw ValidationException::withMessages(['actual' => 'في فرق بال'.\App\Support\DrawerPlaces::curName($c->code, $c->name).'، ما انحفظت المطابقة. راجع الحركات أو سجّل تسوية.']);
+            $raw = $data['actual'][$c->code] ?? null;
+            if ($raw === null || $raw === '') {
+                continue;
             }
-            $bal[$c->code] = round($have, 2);
+            $have = (float) $balances->drawerCash($method->id, $c->id);
+            $name = \App\Support\DrawerPlaces::curName($c->code, $c->name);
+            if (abs(round((float) $raw, 2) - $have) >= 0.005) {
+                $diffs[] = $name;
+
+                continue;
+            }
+            $last = (int) LedgerEntry::query()->where('payment_method_id', $method->id)->where('currency_id', $c->id)->max('id');
+            DrawerCheckpoint::put($method->id, $c->code, $last, $have);
+            $saved[] = $name;
         }
 
-        $last = (int) LedgerEntry::query()->where('payment_method_id', $method->id)->max('id');
-        DrawerCheckpoint::put($method->id, $last, $bal);
+        if (! $saved) {
+            throw ValidationException::withMessages(['actual' => $diffs
+                ? 'في فرق بال'.implode(' وال', $diffs).'، ما انحفظت المطابقة. راجع الحركات أو سجّل تسوية.'
+                : 'اكتب الموجود بعملة وحدة على الأقل.']);
+        }
 
-        return back()->with('success', 'انحفظت مطابقة '.$method->name.'. أي حركة جديدة بتطلع فوق الخط.');
+        $msg = 'انحفظت مطابقة ال'.implode(' وال', $saved).' ب'.$method->name.'.';
+        if ($diffs) {
+            return back()->with('success', $msg)->with('error', 'ال'.implode(' وال', $diffs).' فيه فرق وما انحفظ.');
+        }
+
+        return back()->with('success', $msg);
     }
 
     /**

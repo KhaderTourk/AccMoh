@@ -58,21 +58,29 @@
         </div>
     </div>
 
-    {{-- حالة المطابقة (صورة نسخة 2، 6/12/2026): وين وقفت، والمعادلة رصيد المطابقة + الجديد = النظام هلقيت. --}}
-    @php $rcSym = fn ($c, $v) => ((float) $v < 0 ? '−' : '').$c->symbol.' '.number_format(abs((float) $v), 2); @endphp
-    @if(! $recon)
-        <div class="rc-state none"><b>لسا ما طابقت هالدرج ولا مرة</b><small>طابق الرصيد مع الموجود فعلاً، وبعدها أي حركة جديدة بتطلع فوق الخط.</small></div>
-    @else
-        <div class="rc-state {{ $recon['new'] ? 'new' : 'ok' }}">
-            <b>{{ $recon['new'] ? ($recon['new'] === 1 ? 'حركة وحدة' : $recon['new'].' حركات').' من آخر مطابقة' : '✓ مطابق، ما في إشي جديد من آخر مطابقة' }}</b>
-            <small>آخر مطابقة {{ $recon['at']->format('j/n/Y') }}، الساعة {{ $recon['at']->format('g:i') }} {{ $recon['at']->format('A') === 'AM' ? 'صباحاً' : 'مساءً' }}</small>
-            @if($recon['new'] && count($recon['eq']))
-                <div class="rc-eq">
-                    <div><span>رصيد آخر مطابقة</span><b>@foreach($recon['eq'] as $eqr)<bdi dir="ltr">{{ $rcSym($eqr['currency'], $eqr['was']) }}</bdi>@if(!$loop->last) · @endif @endforeach</b></div>
-                    <div><span>+ مجموع الجديد</span><b>@foreach($recon['eq'] as $eqr)<bdi dir="ltr">{{ $eqr['add'] > 0 ? '+' : '' }}{{ $rcSym($eqr['currency'], $eqr['add']) }}</bdi>@if(!$loop->last) · @endif @endforeach</b></div>
-                    <div class="tot"><span>= رصيد النظام هلقيت</span><b>@foreach($recon['eq'] as $eqr)<bdi dir="ltr">{{ $rcSym($eqr['currency'], $eqr['now']) }}</bdi>@if(!$loop->last) · @endif @endforeach</b></div>
+    {{-- حالة المطابقة لكل عملة لحال (صورة نسخة 3، 7/12/2026): وين وقفت، وآخر مطابقة + الجديد = النظام هلقيت. --}}
+    @php
+        $rcSym = fn ($c, $v) => ((float) $v < 0 ? '−' : '').$c->symbol.' '.number_format(abs((float) $v), 2);
+        $rcCurName = fn ($c) => \App\Support\DrawerPlaces::curName($c->code, $c->name);
+        $rcTime = fn ($t) => $t->format('j/n/Y').'، '.$t->format('g:i').' '.($t->format('A') === 'AM' ? 'ص' : 'م');
+    @endphp
+    @if(count($recon))
+        <div class="rc-cur">
+            @foreach($recon as $rr)
+                <div class="rc-crow {{ ! $rr['cp'] ? 'none' : ($rr['new'] ? 'new' : 'ok') }}">
+                    <b>{{ $rcCurName($rr['currency']) }}</b>
+                    <div>
+                        @if(! $rr['cp'])
+                            <span>لسا ما طابقته</span><small>رصيده <bdi dir="ltr">{{ $rcSym($rr['currency'], $rr['now']) }}</bdi></small>
+                        @elseif($rr['new'])
+                            <span>{{ $rr['new'] === 1 ? 'حركة وحدة' : $rr['new'].' حركات' }} من آخر مطابقة</span>
+                            <small>آخر مطابقة {{ $rcTime($rr['at']) }} · <bdi dir="ltr">{{ $rcSym($rr['currency'], $rr['was']) }} {{ $rr['add'] < 0 ? '−' : '+' }} {{ number_format(abs($rr['add']), 2) }} = {{ $rcSym($rr['currency'], $rr['now']) }}</bdi></small>
+                        @else
+                            <span>✓ مطابق</span><small>آخر مطابقة {{ $rcTime($rr['at']) }} · <bdi dir="ltr">{{ $rcSym($rr['currency'], $rr['now']) }}</bdi></small>
+                        @endif
+                    </div>
                 </div>
-            @endif
+            @endforeach
         </div>
     @endif
 
@@ -154,7 +162,7 @@
 
         @if($split)
             @if(count($freshRows))
-                <div class="rc-sh" id="rcFresh"><b>انضافت أو انعدّلت بعد آخر مطابقة</b><span>حسب وقت الإدخال</span></div>
+                <div class="rc-sh" id="rcFresh"><b>{{ $cur ? $rcCurName($cur).': ' : '' }}انضافت أو انعدّلت بعد آخر مطابقة</b><span>حسب وقت الإدخال</span></div>
                 @foreach($freshRows as $r)
                     @php
                         $e = $r['entry'];
@@ -163,14 +171,19 @@
                         $late = $added && $e->occurred_on->toDateString() !== $added->toDateString();
                     @endphp
                     <div class="bl-lrow rc-new">
-                        <span class="bl-ldesc">{{ $r['text'] }}@if($e->is_reversal)<i class="rc-tag e">إلغاء أو تعديل</i>@endif @if($late && ! $e->is_reversal)<i class="rc-tag p">تاريخها {{ $e->occurred_on->format('j/n') }}</i>@endif
+                        <span class="bl-ldesc">{{ $r['text'] }}@if($r['fx'])<i class="rc-tag">صرف</i>@endif @if($e->is_reversal)<i class="rc-tag e">إلغاء أو تعديل</i>@endif @if($late && ! $e->is_reversal)<i class="rc-tag p">تاريخها {{ $e->occurred_on->format('j/n') }}</i>@endif
                             <small>{{ $e->is_reversal ? 'عكس حركة' : 'الحركة' }} بتاريخ {{ $e->occurred_on->format('j/n/Y') }}@if($e->notes) · {{ $e->notes }}@endif</small></span>
                         <span class="bl-lamt {{ $in ? 'in' : '' }}" dir="ltr">{{ $in ? '+' : '−' }}{{ $e->currency->format(abs((float) $e->amount)) }}</span>
                         <span class="bl-lafter"><em>انضافت </em><span>{{ $added ? ($added->isToday() ? 'اليوم '.$added->format('g:i') : $added->format('j/n/Y')) : '—' }}</span></span>
                     </div>
                 @endforeach
             @endif
-            <div class="rc-line">✓ طابقت هون · {{ $recon['at']->format('j/n/Y') }}@foreach($recon['eq'] as $eqr) · <bdi dir="ltr">{{ $rcSym($eqr['currency'], $eqr['was']) }}</bdi>@endforeach</div>
+            @if($cur)
+                @php $rr = collect($recon)->firstWhere('currency.id', $cur->id); @endphp
+                <div class="rc-line">✓ طابقت ال{{ $rcCurName($cur) }} هون · {{ $rr['at']->format('j/n/Y') }} · <bdi dir="ltr">{{ $rcSym($cur, $rr['was']) }}</bdi></div>
+            @else
+                <div class="rc-line">✓ آخر مطابقة@foreach(collect($recon)->filter(fn ($x) => $x['cp']) as $rr) · {{ $rcCurName($rr['currency']) }} {{ $rr['at']->format('j/n') }}@endforeach</div>
+            @endif
         @endif
         @if(count($rows))
             <div class="{{ $split ? 'rc-old' : '' }}">
@@ -201,7 +214,7 @@
 </div>
 
 @include('cp.partials.settle-sheet')
-@include('cp.partials.reconcile-sheet', ['method' => $method, 'cards' => $cards, 'newCount' => $recon['new'] ?? null])
+@include('cp.partials.reconcile-sheet', ['method' => $method, 'cards' => $cards, 'recon' => $recon])
 
 @include('cp.partials.period-filter-go', ['base' => $q(['from' => null, 'to' => null])])
 <script>

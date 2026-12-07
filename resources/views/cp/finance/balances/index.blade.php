@@ -54,9 +54,14 @@
                 <a class="bl-main" href="{{ route('cp.balances.show', ['method' => $card['method']->id]) }}">
                     <span class="bl-name">{{ $card['method']->name }}</span>
                     <b class="bl-money {{ $card['ils'] < 0 ? 'due' : '' }}">{{ $n($card['ils']) }}</b>
-                    {{-- وين وقفت بالمطابقة (6/12/2026) --}}
-                    @php $rc = $card['recon']; @endphp
-                    <span class="rc-mini {{ ! $rc ? 'none' : ($rc['new'] ? 'new' : 'ok') }}">{{ ! $rc ? 'لسا ما طابقته ولا مرة' : ($rc['new'] ? ($rc['new'] === 1 ? 'حركة وحدة' : $rc['new'].' حركات').' من آخر مطابقة '.$rc['at']->format('j/n/Y') : '✓ طابقت '.($rc['at']->isToday() ? 'اليوم ' : '').$rc['at']->format('j/n/Y')) }}</span>
+                    {{-- وين وقفت بالمطابقة، لكل عملة لحال (7/12/2026) --}}
+                    @if(count($card['recon']))
+                        <span class="rc-chips">
+                            @foreach($card['recon'] as $rc)
+                                <i class="{{ ! $rc['at'] ? 'none' : ($rc['new'] ? 'new' : 'ok') }}">{{ $rc['name'] }} {{ ! $rc['at'] ? 'لسا ما طابقته' : ($rc['new'] ? $rc['new'].' جديدة' : '✓ '.$rc['at']->format('j/n')) }}</i>
+                            @endforeach
+                        </span>
+                    @endif
                     <span class="bl-curs">
                         @foreach($card['currencies'] as $c)
                             <span class="bl-cur {{ $c['zero'] ? 'zero' : '' }}"><span>{{ $c['name'] }} {{ $c['symbol'] }}</span><b class="bl-money {{ $c['negative'] ? 'due' : '' }}" dir="ltr">{{ $c['label'] }}</b></span>

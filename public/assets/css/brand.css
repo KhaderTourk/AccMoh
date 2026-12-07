@@ -1302,3 +1302,21 @@ body.bs .cl2-hlink:hover { color: var(--bs-pink, #FB005B); border-bottom-style: 
 .rg-opt b { display: block; }
 .rg-opt small { display: block; margin-top: 2px; color: var(--bs-muted); font-size: .76rem; }
 .rc-dialog .rc-res { margin: 0 0 6px; }
+/* مطابقة لكل عملة لحال (نسخة 3، 7/12/2026) */
+.rc-cur { margin: 0 0 16px; border: 1px solid var(--bs-line); border-radius: 14px; background: var(--bs-surface); overflow: hidden; }
+.rc-crow { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--bs-line); font-size: .9rem; }
+.rc-crow:first-child { border-top: 0; }
+.rc-crow > div > span { font-weight: 700; }
+.rc-crow small { display: block; margin-top: 2px; color: var(--bs-muted); font-size: .76rem; }
+.rc-crow.ok > div > span { color: var(--bs-credit); }
+.rc-crow.new { background: var(--bs-pink-soft); }
+.rc-crow.new > div > span { color: var(--bs-pink); }
+.rc-crow.none > div > span { color: var(--bs-muted); font-weight: 500; }
+.rc-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 6px; }
+.rc-chips i { font-style: normal; font-size: .72rem; font-weight: 600; padding: 2px 8px; border-radius: 7px; }
+.rc-chips i.ok { color: var(--bs-credit); background: color-mix(in srgb, var(--bs-credit) 12%, transparent); }
+.rc-chips i.new { color: var(--bs-pink); background: var(--bs-pink-soft); }
+.rc-chips i.none { color: var(--bs-muted); background: var(--bs-chip); }
+.rc-st.sk { color: var(--bs-muted); font-weight: 500; font-size: .72rem; }
+.rc-dialog .tw-foot { flex-wrap: wrap; justify-content: flex-start; }
+.rc-dialog .rc-res + .rc-res { margin-top: 8px; }

@@ -57,24 +57,26 @@ class DrawerReconcileTest extends TestCase
         $this->assertSame(1, LedgerEntry::query()->count());
 
         $page = $this->actingAs($this->user)->get(route('cp.balances.show', ['method' => $cash->id]))->assertOk();
-        $page->assertSee('لسا ما طابقت هالدرج ولا مرة')->assertSee('rcOpen');
+        $page->assertSee('لسا ما طابقته')->assertSee('rcOpen');
 
         // فرق ← ما بتنحفظ
-        $this->actingAs($this->user)->post(route('cp.balances.reconcile', ['method' => $cash->id]), ['actual' => ['ILS' => 250, 'USD' => 0, 'JOD' => 0]])
+        $this->actingAs($this->user)->post(route('cp.balances.reconcile', ['method' => $cash->id]), ['actual' => ['ILS' => 250, 'USD' => '', 'JOD' => '']])
             ->assertSessionHasErrors('actual');
         TenantContext::set((int) $this->user->tenant_id);
-        $this->assertNull(DrawerCheckpoint::get($cash->id));
+        $this->assertNull(DrawerCheckpoint::get($cash->id, 'ILS'));
 
         // مطابق ← بتنحفظ على آخر قيد
-        $this->actingAs($this->user)->post(route('cp.balances.reconcile', ['method' => $cash->id]), ['actual' => ['ILS' => 300, 'USD' => 0, 'JOD' => 0]])
-            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->actingAs($this->user)->post(route('cp.balances.reconcile', ['method' => $cash->id]), ['actual' => ['ILS' => 300, 'USD' => 5, 'JOD' => '']])
+            ->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('error');
         TenantContext::set((int) $this->user->tenant_id);
-        $cp = DrawerCheckpoint::get($cash->id);
+        $cp = DrawerCheckpoint::get($cash->id, 'ILS');
         $this->assertSame((int) LedgerEntry::query()->max('id'), $cp['entry_id']);
-        $this->assertEquals(300, $cp['bal']['ILS']);
+        $this->assertEquals(300, $cp['bal']);
+        $this->assertNull(DrawerCheckpoint::get($cash->id, 'USD')); // فيه فرق، ما انحفظ
+        $this->assertNull(DrawerCheckpoint::get($cash->id, 'JOD')); // فاضي، ما تغيّر
 
         $this->actingAs($this->user)->get(route('cp.balances.show', ['method' => $cash->id]))->assertOk()
-            ->assertSee('مطابق، ما في إشي جديد')->assertSee('طابقت هون');
+            ->assertSee('✓ مطابق')->assertSee('آخر مطابقة · شيكل');
 
         // دفعة بتاريخ قديم بعد المطابقة ← فوق الخط مع «تاريخها»، والمعادلة
         $this->actingAs($this->user)->post(route('cp.payments.store', ['direction' => 'incoming']), [
@@ -84,10 +86,10 @@ class DrawerReconcileTest extends TestCase
         $html = $this->actingAs($this->user)->get(route('cp.balances.show', ['method' => $cash->id]))->assertOk()
             ->assertSee('حركة وحدة من آخر مطابقة')->assertSee('انضافت أو انعدّلت بعد آخر مطابقة')
             ->assertSee('تاريخها '.now()->subDays(10)->format('j/n'))
-            ->assertSee('رصيد آخر مطابقة')->assertSee('₪ 800.00')->getContent();
-        $this->assertLessThan(strpos($html, 'طابقت هون'), strpos($html, 'rcFresh'));
+            ->assertSee('₪ 300.00 + 500.00 = ₪ 800.00')->getContent();
+        $this->assertLessThan(strpos($html, 'rc-line'), strpos($html, 'rcFresh'));
 
-        $this->actingAs($this->user)->get(route('cp.balances.index'))->assertOk()->assertSee('حركة وحدة من آخر مطابقة');
+        $this->actingAs($this->user)->get(route('cp.balances.index'))->assertOk()->assertSee('شيكل 1 جديدة');
 
         // صفحة الزبون فيها التنبيه وتاريخ المطابقة
         $this->actingAs($this->user)->get(route('cp.clients.show', $client))->assertOk()->assertSee('rgSheet')->assertSee('دفعة بتاريخ قديم');
@@ -103,5 +105,17 @@ class DrawerReconcileTest extends TestCase
         TenantContext::set((int) $this->user->tenant_id);
         $this->assertSame($before, LedgerEntry::query()->count());
         $this->assertSame(1, PartyBalanceMemo::query()->where('reason', 'no_drawer')->count());
+    }
+
+    public function test_old_drawer_level_checkpoint_is_read_per_currency(): void
+    {
+        $cash = PaymentMethod::query()->where('slug', 'cash')->firstOrFail();
+        \App\Models\AppSetting::put('drawer_checkpoint.'.$cash->id, json_encode(['entry_id' => 0, 'at' => now()->toIso8601String(), 'bal' => ['ILS' => 0, 'USD' => 0, 'JOD' => 0]]));
+        $this->assertSame(0, DrawerCheckpoint::get($cash->id, 'USD')['entry_id']);
+        DrawerCheckpoint::put($cash->id, 'USD', 5, 10);
+        $this->assertSame(5, DrawerCheckpoint::get($cash->id, 'USD')['entry_id']);
+        $this->assertSame(0, DrawerCheckpoint::get($cash->id, 'ILS')['entry_id']);
+        $dates = DrawerCheckpoint::dates();
+        $this->assertCount(3, $dates[$cash->id]);
     }
 }

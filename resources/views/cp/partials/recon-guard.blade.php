@@ -34,6 +34,7 @@
 <script>
 (function () {
     const CP = @json((object) $rcDates);
+    const ILS = @json((string) $rcIls);
     const IN_KINDS = ['payment', 'take'];
     const OUT_KINDS = ['refund', 'pay', 'give', 'advance'];
     const $ = (id) => document.getElementById(id);
@@ -49,7 +50,9 @@
         if (!kind || (!IN_KINDS.includes(kind) && !OUT_KINDS.includes(kind))) return;
         const m = form.querySelector('[name="payment_method_id"]'), dEl = $('xDate');
         if (!m || !dEl || !window.cpDate) return;
-        const cp = CP[m.value];
+        // المطابقة لكل عملة لحال (7/12/2026): بنقارن مع مطابقة عملة الدفعة بنفس الدرج.
+        const curIn = form.querySelector('[name="currency_id"]');
+        const cp = (CP[m.value] || {})[curIn && curIn.value ? curIn.value : ILS];
         const p = cpDate.parse(dEl.value);
         if (!cp || !p || iso(p) >= cp.date) return;
         const save = $('txSave');
