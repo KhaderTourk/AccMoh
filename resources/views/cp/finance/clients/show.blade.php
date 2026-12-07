@@ -345,6 +345,8 @@
         refund: { title: 'استرداد', url: D.urls.refund, sign: 1, date: 'occurred_on', amtLabel: 'المبلغ المسترد', after: 'بعد الاسترداد' },
     };
     let tx = null;
+    // تنبيه الدفعة القديمة بيسأل عن نوع الحركة المفتوحة (6/12/2026)
+    window.cpReconKind = () => tx && tx.kind;
     const hidden = (n, v) => `<input type="hidden" name="${n}" value="${esc(v)}">`;
     const N = (t) => `<bdi class="num" dir="ltr">${t}</bdi>`;
     const curOf = (id) => L.currencies.find((c) => +c.id === +id) || L.currencies.find((c) => c.code === 'ILS');
@@ -655,4 +657,5 @@
     }
 })();
 </script>
+@include('cp.partials.recon-guard')
 @endsection

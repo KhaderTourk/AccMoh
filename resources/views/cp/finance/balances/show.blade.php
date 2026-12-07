@@ -39,6 +39,7 @@
                 <button type="button" data-settle="{{ $method->id }}" data-name="{{ $method->name }}">تسوية رصيد</button>
             </div>
         </div>
+        <button type="button" class="rc-btn" id="rcOpen">✓ طابق<span> الرصيد</span></button>
         @include('cp.partials.transfer-wizard', ['wizard' => $wizard, 'wizardFrom' => ['id' => $method->id, 'name' => $method->name]])
     </div>
 
@@ -56,6 +57,32 @@
             @endforeach
         </div>
     </div>
+
+    {{-- حالة المطابقة لكل عملة لحال (صورة نسخة 3، 7/12/2026): وين وقفت، وآخر مطابقة + الجديد = النظام هلقيت. --}}
+    @php
+        $rcSym = fn ($c, $v) => ((float) $v < 0 ? '−' : '').$c->symbol.' '.number_format(abs((float) $v), 2);
+        $rcCurName = fn ($c) => \App\Support\DrawerPlaces::curName($c->code, $c->name);
+        $rcTime = fn ($t) => $t->format('j/n/Y').'، '.$t->format('g:i').' '.($t->format('A') === 'AM' ? 'ص' : 'م');
+    @endphp
+    @if(count($recon))
+        <div class="rc-cur">
+            @foreach($recon as $rr)
+                <div class="rc-crow {{ ! $rr['cp'] ? 'none' : ($rr['new'] ? 'new' : 'ok') }}">
+                    <b>{{ $rcCurName($rr['currency']) }}</b>
+                    <div>
+                        @if(! $rr['cp'])
+                            <span>لسا ما طابقته</span><small>رصيده <bdi dir="ltr">{{ $rcSym($rr['currency'], $rr['now']) }}</bdi></small>
+                        @elseif($rr['new'])
+                            <span>{{ $rr['new'] === 1 ? 'حركة وحدة' : $rr['new'].' حركات' }} من آخر مطابقة</span>
+                            <small>آخر مطابقة {{ $rcTime($rr['at']) }} · <bdi dir="ltr">{{ $rcSym($rr['currency'], $rr['was']) }} {{ $rr['add'] < 0 ? '−' : '+' }} {{ number_format(abs($rr['add']), 2) }} = {{ $rcSym($rr['currency'], $rr['now']) }}</bdi></small>
+                        @else
+                            <span>✓ مطابق</span><small>آخر مطابقة {{ $rcTime($rr['at']) }} · <bdi dir="ltr">{{ $rcSym($rr['currency'], $rr['now']) }}</bdi></small>
+                        @endif
+                    </div>
+                </div>
+            @endforeach
+        </div>
+    @endif
 
     <section class="bl-sec">
         <div class="bl-sh">
@@ -133,7 +160,33 @@
             <p class="bl-open">رصيد سابق: @foreach($opening as $cid => $v)<span dir="ltr">{{ $fmt($currencies->firstWhere('id', $cid), $v) }}</span>@if(!$loop->last)، @endif @endforeach</p>
         @endif
 
+        @if($split)
+            @if(count($freshRows))
+                <div class="rc-sh" id="rcFresh"><b>{{ $cur ? $rcCurName($cur).': ' : '' }}انضافت أو انعدّلت بعد آخر مطابقة</b><span>حسب وقت الإدخال</span></div>
+                @foreach($freshRows as $r)
+                    @php
+                        $e = $r['entry'];
+                        $in = (float) $e->amount > 0;
+                        $added = $e->created_at?->copy()->timezone(\App\Support\DrawerCheckpoint::TZ);
+                        $late = $added && $e->occurred_on->toDateString() !== $added->toDateString();
+                    @endphp
+                    <div class="bl-lrow rc-new">
+                        <span class="bl-ldesc">{{ $r['text'] }}@if($r['fx'])<i class="rc-tag">صرف</i>@endif @if($e->is_reversal)<i class="rc-tag e">إلغاء أو تعديل</i>@endif @if($late && ! $e->is_reversal)<i class="rc-tag p">تاريخها {{ $e->occurred_on->format('j/n') }}</i>@endif
+                            <small>{{ $e->is_reversal ? 'عكس حركة' : 'الحركة' }} بتاريخ {{ $e->occurred_on->format('j/n/Y') }}@if($e->notes) · {{ $e->notes }}@endif</small></span>
+                        <span class="bl-lamt {{ $in ? 'in' : '' }}" dir="ltr">{{ $in ? '+' : '−' }}{{ $e->currency->format(abs((float) $e->amount)) }}</span>
+                        <span class="bl-lafter"><em>انضافت </em><span>{{ $added ? ($added->isToday() ? 'اليوم '.$added->format('g:i') : $added->format('j/n/Y')) : '—' }}</span></span>
+                    </div>
+                @endforeach
+            @endif
+            @if($cur)
+                @php $rr = collect($recon)->firstWhere('currency.id', $cur->id); @endphp
+                <div class="rc-line">✓ طابقت ال{{ $rcCurName($cur) }} هون · {{ $rr['at']->format('j/n/Y') }} · <bdi dir="ltr">{{ $rcSym($cur, $rr['was']) }}</bdi></div>
+            @else
+                <div class="rc-line">✓ آخر مطابقة@foreach(collect($recon)->filter(fn ($x) => $x['cp']) as $rr) · {{ $rcCurName($rr['currency']) }} {{ $rr['at']->format('j/n') }}@endforeach</div>
+            @endif
+        @endif
         @if(count($rows))
+            <div class="{{ $split ? 'rc-old' : '' }}">
             <div class="bl-lrow bl-lhead"><span>البيان</span><span>المبلغ</span><span>الرصيد بعدها</span></div>
             @php $lastDay = null; @endphp
             @foreach($rows as $r)
@@ -152,7 +205,8 @@
                     <span class="bl-lafter {{ (float) $r['after'] < 0 ? 'due' : '' }}"><em>بعدها </em><span dir="ltr">{{ $fmt($e->currency, $r['after']) }}</span></span>
                 </div>
             @endforeach
-        @else
+            </div>
+        @elseif(! $split || ! count($freshRows))
             <p class="cl-empty">ما في حركات بهالفترة.</p>
         @endif
         </div>
@@ -160,6 +214,7 @@
 </div>
 
 @include('cp.partials.settle-sheet')
+@include('cp.partials.reconcile-sheet', ['method' => $method, 'cards' => $cards, 'recon' => $recon])
 
 @include('cp.partials.period-filter-go', ['base' => $q(['from' => null, 'to' => null])])
 <script>
