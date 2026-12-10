@@ -60,7 +60,7 @@
                 <label class="text-xs">التاريخ *</label>
                 {{-- تقويم براند الموحّد (قرار 10/12/2026) --}}
                 <div class="cp-date">
-                    <input type="text" data-cp-date data-today="{{ \App\Support\DateRange::display(now()) }}" x-model="form.occurred_on" inputmode="numeric" placeholder="يوم/شهر/سنة" autocomplete="off" dir="ltr" maxlength="10" required aria-label="التاريخ">
+                    <input type="text" data-cp-date data-warn-future data-today="{{ \App\Support\DateRange::display(now()) }}" x-model="form.occurred_on" inputmode="numeric" placeholder="يوم/شهر/سنة" autocomplete="off" dir="ltr" maxlength="10" required aria-label="التاريخ">
                     <button type="button" class="cp-date-today" data-cp-today hidden>اليوم</button>
                     <button type="button" class="cp-date-cal" data-cp-cal aria-label="اختار من التقويم"><span class="material-symbols-outlined">calendar_month</span></button>
                 </div>

@@ -1271,6 +1271,20 @@ body.bs .cl2-hlink:hover { color: var(--bs-pink, #FB005B); border-bottom-style: 
 .rc-line { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--bs-line); color: var(--bs-credit); font-size: .8rem; font-weight: 700; white-space: nowrap; overflow: hidden; }
 .rc-line::before, .rc-line::after { content: ""; flex: 1; min-width: 12px; border-top: 2px dashed currentColor; opacity: .35; }
 .rc-old { opacity: .55; }
+.cp-date-warn { display: block; margin-top: 6px; padding: 6px 10px; border-radius: 9px; background: var(--bs-pink-soft); color: var(--bs-pink); font-size: .78rem; line-height: 1.6; }
+/* «⚑ وقفت هون» ووقت الإضافة بالأدراج اللي إلها كشف (10/12/2026) */
+.bl-lrow.st { grid-template-columns: minmax(0, 1fr) 170px 170px 28px; }
+.rc-dots { width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--bs-muted); font-weight: 800; line-height: 1; cursor: pointer; }
+.rc-dots:hover { background: var(--bs-hover); color: var(--bs-fg); }
+.rc-line.stop { color: var(--bs-fg); }
+.bl-lrow.rc-dim { opacity: .55; }
+.bl-lrow.rc-stop { background: var(--bs-hover); }
+body.bs .cl-menu.rc-smenu { position: fixed; top: 0; left: 0; z-index: 60; min-width: 150px; }
+@media (max-width: 640px) {
+    .bl-lrow.st { grid-template-columns: minmax(0, 1fr) auto 28px; }
+    .bl-lrow.st .rc-dots { grid-column: 3; grid-row: 1 / span 2; }
+    .bl-lhead.st { display: none; }
+}
 .rc-mini { display: block; font-size: .76rem; font-weight: 500; margin: 2px 0 4px; }
 .rc-mini.ok { color: var(--bs-credit); }
 .rc-mini.new { color: var(--bs-pink); }

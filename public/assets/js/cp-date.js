@@ -43,6 +43,20 @@
         const box = inp.closest('.cp-date');
         const b = box && box.querySelector('[data-cp-today]');
         if (b) b.hidden = !!inp.dataset.lock || inp.value.trim() === todayOf(inp);  // بالشهر المقفول «اليوم» ما إله معنى
+        warnFuture(inp);
+    }
+    // تاريخ بعد اليوم (10/12/2026): تحذير وردي تحت الخانة، والحفظ بيمشي عادي. بس بخانات الحركات
+    // (اللي إلها name أو data-warn-future)، مش بفلتر الفترة ولا بالشهر المقفول.
+    function warnFuture(inp) {
+        const box = inp.closest('.cp-date');
+        if (!box || inp.dataset.lock || !(inp.name || inp.hasAttribute('data-warn-future'))) return;
+        let w = box.nextElementSibling;
+        if (!w || !w.classList.contains('cp-date-warn')) w = null;
+        const p = parse(inp.value), t = parse(todayOf(inp));
+        const ahead = p && t && new Date(p[0], p[1], p[2]) > new Date(t[0], t[1], t[2]);
+        if (!ahead) { if (w) w.remove(); return; }
+        if (!w) { w = document.createElement('small'); w.className = 'cp-date-warn'; w.setAttribute('role', 'status'); box.after(w); }
+        w.textContent = p[0] !== t[0] ? `هالتاريخ بسنة ${p[0]}، بعد اليوم. تأكد من السنة.` : 'هالتاريخ بعد اليوم. تأكد منه.';
     }
 
     /* ↑/↓ */
@@ -166,6 +180,10 @@
         if (cal && !cal.hidden && !e.target.closest('.cp-cal')) close(false);
     });
     window.addEventListener('resize', () => close(false));
+    // الخانات اللي بتنفتح معبّاية (التعديل) بتنفحص أول ما تنضاف للصفحة.
+    const scan = (root) => root.querySelectorAll && root.querySelectorAll('input[data-cp-date]').forEach(warnFuture);
+    new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if (n.nodeType === 1) scan(n); }))).observe(document.documentElement, { childList: true, subtree: true });
+    document.addEventListener('DOMContentLoaded', () => scan(document));
     document.addEventListener('scroll', (e) => { if (cal && !cal.hidden && !(e.target && e.target.closest && e.target.closest('.cp-cal'))) close(false); }, true);
 
     window.cpDate = {

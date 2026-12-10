@@ -70,6 +70,7 @@ Route::prefix('cp')->name('cp.')->middleware(['cp.auth', 'cp.check'])->group(fun
     Route::post('/balances/opening', [BalanceController::class, 'storeOpening'])->name('balances.opening');
     Route::post('/balances/settle', [BalanceController::class, 'settle'])->name('balances.settle');
     Route::post('/balances/{method}/reconcile', [BalanceController::class, 'reconcile'])->whereNumber('method')->name('balances.reconcile');
+    Route::post('/balances/{method}/stop', [BalanceController::class, 'stop'])->whereNumber('method')->name('balances.stop');
     Route::post('/balances/{method}/places', [BalanceController::class, 'places'])->whereNumber('method')->name('balances.places');
     Route::post('/balances/rates', [BalanceController::class, 'rates'])->name('balances.rates');
     Route::get('/balances/rates/suggest', [BalanceController::class, 'suggestRates'])->name('balances.rates.suggest');

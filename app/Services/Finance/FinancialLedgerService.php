@@ -63,7 +63,9 @@ class FinancialLedgerService
                 'payment_method_id' => $entry->payment_method_id,
                 'currency_id' => $entry->currency_id,
                 'amount' => Money::neg($entry->amount),
-                'occurred_on' => $occurredOn,
+                // الإلغاء بتاريخ الحركة الأصلية (10/12/2026): لو انكتب بتاريخ التعديل، السطر الغلط
+                // (زي دفعة بسنة 2029) بيضل بالدرج بتاريخه وأرصدة «بعدها» بالنص بتطلع غلط.
+                'occurred_on' => $entry->occurred_on ?? $occurredOn,
                 'description' => $description,
                 'related' => $related,
                 'is_reversal' => true,

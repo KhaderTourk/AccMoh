@@ -58,7 +58,7 @@
                     @if(count($card['recon']))
                         <span class="rc-chips">
                             @foreach($card['recon'] as $rc)
-                                <i class="{{ ! $rc['at'] ? 'none' : ($rc['new'] ? 'new' : 'ok') }}">{{ $rc['name'] }} {{ ! $rc['at'] ? 'لسا ما طابقته' : ($rc['new'] ? $rc['new'].' جديدة' : '✓ '.$rc['at']->format('j/n')) }}</i>
+                                <i class="{{ ! $rc['at'] ? 'none' : ($rc['new'] ? 'new' : 'ok') }}">{{ $rc['name'] }} {{ ! $rc['at'] ? 'لسا ما طابقته' : ($rc['new'] ? $rc['new'].' جديدة' : ($rc['stop'] ? '⚑ وقفت' : '✓ '.$rc['at']->format('j/n'))) }}</i>
                             @endforeach
                         </span>
                     @endif

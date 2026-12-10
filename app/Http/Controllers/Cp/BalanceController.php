@@ -71,7 +71,8 @@ class BalanceController extends Controller
                 if (! $cp && $bc['zero']) {
                     continue;
                 }
-                $recon[] = ['name' => $bc['name'], 'at' => $cp ? DrawerCheckpoint::at($cp) : null, 'new' => DrawerCheckpoint::newCount($method->id, $bc['id'], $cp)];
+                $cp = $cp ? DrawerCheckpoint::effective($method->id, $bc['id'], $cp) : null;
+                $recon[] = ['name' => $bc['name'], 'at' => $cp ? DrawerCheckpoint::at($cp) : null, 'new' => DrawerCheckpoint::newCount($method->id, $bc['id'], $cp), 'stop' => ($cp['kind'] ?? '') === 'stop'];
             }
             $cards[] = ['method' => $method, 'ils' => round($ils, 2), 'currencies' => $byCurrency, 'byFund' => $byFund, 'recon' => $recon];
         }
@@ -141,14 +142,14 @@ class BalanceController extends Controller
             ->whereIn('fund_id', $funds->pluck('id'))
             ->when($cur, fn ($q) => $q->where('currency_id', $cur->id))
             ->with(['currency', 'fund', 'related'])
-            ->orderBy('occurred_on')->orderBy('id')
+            ->orderBy('occurred_on')->orderBy('id')  // بنفس اليوم حسب ترتيب الإضافة (10/12/2026)
             ->get();
 
         // نقطة المطابقة (6/12/2026): بدون فلتر، الحركات بعد المطابقة فوق حسب وقت الإدخال، وتحت الخط الدفتر لحد المطابقة.
         $cps = [];
         foreach ($snapshot['currencies'] as $c) {
             if ($cp = DrawerCheckpoint::get($method->id, $c->code)) {
-                $cps[$c->id] = $cp;
+                $cps[$c->id] = DrawerCheckpoint::effective($method->id, $c->id, $cp);
             }
         }
         $split = $cps && ! $from && ! $to && (! $cur || isset($cps[$cur->id]));
@@ -226,6 +227,9 @@ class BalanceController extends Controller
             'recon' => $recon,
             'split' => $split,
             'freshRows' => $freshRows,
+            'statement' => DrawerCheckpoint::hasStatement($method->slug),
+            // الحركة اللي عليها «وقفت هون» لكل عملة: بتضل واضحة تحت الخط.
+            'stopIds' => $split ? collect($cps)->filter(fn ($cp, $cid) => $cp['kind'] === 'stop' && (! $cur || $cur->id === $cid))->pluck('entry_id')->all() : [],
         ]);
     }
 
@@ -270,6 +274,21 @@ class BalanceController extends Controller
         }
 
         return back()->with('success', $msg);
+    }
+
+    /**
+     * «⚑ وقفت هون» (10/12/2026): م. محمد بيختار آخر حركة ضافها من كشف المزود. بتنحفظ مكان نقطة المطابقة
+     * لعملة الحركة، والخط بيصير «وقفت هون» لحد ما يطابق أو يحط غيره.
+     */
+    public function stop(Request $request, PaymentMethod $method)
+    {
+        abort_unless(DrawerCheckpoint::hasStatement($method->slug), 404);
+        $data = $request->validate(['entry_id' => ['required', 'integer']]);
+        $entry = LedgerEntry::query()->where('payment_method_id', $method->id)->with('currency')->findOrFail($data['entry_id']);
+        DrawerCheckpoint::put($method->id, $entry->currency->code, $entry->id,
+            DrawerCheckpoint::balanceUpTo($method->id, $entry->currency_id, $entry->id), 'stop');
+
+        return back()->with('success', 'تمام، الخط عند هالحركة.');
     }
 
     /**
