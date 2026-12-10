@@ -1,14 +1,15 @@
 @extends('cp.layout')
-@section('title', 'الموظفين')
+@section('title', $t['title'])
 @section('body_class', 'bs')
 @section('content')
+{{-- الموردين بنفس الشاشة من 10/12/2026 (لوحة الموردين المعتمدة): الكلمات من $t. --}}
 {{-- شاشة الموظفين على قالب الزبائن (15/11/2026، المراحل 1–2 معتمدة): كرتين فوق، بحث بالاقتراحات، تابات، وجدول بيترتّب من راسه.
      الاتجاه مقلوب: الرصيد الموجب = إله (أخضر)، السالب = عليه سلفة (وردي). --}}
 <div class="cl-page cl2" id="clPage">
     <div class="cl-top">
-        <h1 class="cl-h">الموظفين</h1>
+        <h1 class="cl-h">{{ $t['title'] }}</h1>
         <div class="cl-sp"></div>
-        <button type="button" class="bs-btn" id="clNew">＋ موظف جديد</button>
+        <button type="button" class="bs-btn" id="clNew">＋ {{ $t['one'] }} جديد</button>
     </div>
 
     <div class="cl2-cards" id="clCards"></div>
@@ -17,7 +18,7 @@
         <div class="cl2-search">
             <label class="cl-search" for="clQ">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                <input id="clQ" type="search" placeholder="ابحث بالاسم أو المسمّى أو الهاتف" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="clSug" aria-autocomplete="list">
+                <input id="clQ" type="search" placeholder="{{ $t['search'] }}" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="clSug" aria-autocomplete="list">
             </label>
             <div class="cl2-sug" id="clSug" role="listbox" hidden></div>
         </div>
@@ -35,20 +36,20 @@
 
 {{-- نافذة إضافة وتعديل الموظف، و«راتب شهري» من ⋯ --}}
 <div class="cl-sheet" id="clSheet" hidden>
-    <form class="cl-dialog" id="clForm" method="post" action="{{ route('cp.workers.store') }}" role="dialog" aria-modal="true" aria-labelledby="clSheetTitle" novalidate>
+    <form class="cl-dialog" id="clForm" method="post" action="{{ route('cp.'.$prefix.'.store') }}" role="dialog" aria-modal="true" aria-labelledby="clSheetTitle" novalidate>
         @csrf
         <input type="hidden" name="_method" id="clMethod" value="POST">
         <input type="hidden" name="return" id="clReturn" value="list">
         <input type="hidden" name="stay" id="clStay" value="0">
         <input type="hidden" name="panel" id="clPanel" value="edit">
-        <h2 id="clSheetTitle">موظف جديد</h2>
+        <h2 id="clSheetTitle">{{ $t['one'] }} جديد</h2>
         <div class="cl-field">
             <label for="fName">الاسم</label>
             <input id="fName" name="name" maxlength="255">
         </div>
         <div class="cl-field">
-            <label for="fOrg">المسمّى الوظيفي</label>
-            <input id="fOrg" name="job_title" maxlength="255" placeholder="اختياري · مثلاً: مصمم جرافيك">
+            <label for="fOrg">{{ $t['detailL'] }}</label>
+            <input id="fOrg" name="{{ $t['detail'] }}" maxlength="255" placeholder="{{ $t['detailPh'] }}">
         </div>
         <div class="cl-field">
             <label for="fPhone">الهاتف</label>
@@ -60,7 +61,7 @@
             <textarea id="fNotes" name="notes" rows="2" placeholder="اختياري"></textarea>
         </div>
         <div class="cl2-subs" id="clSubs" hidden></div>
-        <p class="cl-dup" id="clDup" hidden><span class="material-symbols-outlined">info</span> في موظف مشابه: <b id="clDupName"></b></p>
+        <p class="cl-dup" id="clDup" hidden><span class="material-symbols-outlined">info</span> في {{ $t['one'] }} مشابه: <b id="clDupName"></b></p>
         <div class="cl-dup cl-twin" id="clTwin" hidden>
             <p><span class="material-symbols-outlined">inventory_2</span> «<b id="clTwinName"></b>» موجود بالأرشيف.</p>
             <div class="cl-twin-act">
@@ -90,7 +91,9 @@
     'back' => request('back') === 'show' ? 'show' : 'list',
     'saved' => session('success') && request('edit') ? session('success') : '',
     'showArchived' => \App\Support\ArchiveVisibility::showing(),
-    'storeUrl' => route('cp.workers.store'),
+    'storeUrl' => route('cp.'.$prefix.'.store'),
+    'kind' => $kind,
+    't' => $t,
     'today' => now()->toDateString(),
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) !!}</script>
 <script src="{{ asset('assets/js/cp-list.js') }}?v={{ @filemtime(public_path('assets/js/cp-list.js')) }}"></script>
@@ -99,6 +102,8 @@
     const D = JSON.parse(document.getElementById('clData').textContent);
     const clients = D.clients;
     const H = D.head;
+    const T = D.t;
+    const who1 = (n) => n + ' ' + (n === 1 ? T.one : T.many);
     const $ = (id) => document.getElementById(id);
     const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const norm = (s) => String(s || '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -114,13 +119,13 @@
     function renderCards() {
         const ch = H.change, chUp = ch >= 0;
         const link = (name, url) => (url ? `<a class="cl2-hlink" href="${esc(url)}">${esc(name)}</a>` : esc(name));
-        const who = (n, name, url) => (n === 1 && name ? link(name, url) : n + ' ' + (n === 1 ? 'موظف' : 'موظفين'));
+        const who = (n, name, url) => (n === 1 && name ? link(name, url) : who1(n));
         $('clCards').innerHTML = `
-        <article class="cl2-kc"><header><b>علي</b><span>موظفين إلهم رصيد</span></header>
-            <div class="cl2-big credit">${N(num(H.owed) + ' ₪')}</div><div class="cl2-cmp">لـ ${H.owedCount} ${H.owedCount === 1 ? 'موظف' : 'موظفين'}</div>
+        <article class="cl2-kc"><header><b>علي</b><span>${T.many} إلهم رصيد</span></header>
+            <div class="cl2-big credit">${N(num(H.owed) + ' ₪')}</div><div class="cl2-cmp">لـ ${who1(H.owedCount)}</div>
             <div class="cl2-rows">
                 <div><span>آخر دفعة أكثر من 30 يوم</span><span><b>${N(num(H.late))}</b><em>${who(H.lateCount, H.lateName, H.lateShow)}</em></span></div>
-                <div><span>راتب ${N(D.lastLabel)} لسا ما انضاف</span><span><b>${N(num(H.miss))}</b><em>${who(H.missCount, H.missName, H.missShow)}</em></span></div>
+                <div><span>${T.subW} ${N(D.lastLabel)} لسا ما انضاف</span><span><b>${N(num(H.miss))}</b><em>${who(H.missCount, H.missName, H.missShow)}</em></span></div>
                 <div><span>أكبر رصيد</span><span>${H.top ? `<b>${N(num(H.top.amount))}</b><em>${link(H.top.name, H.top.show)}</em>` : '<b>—</b>'}</span></div>
             </div></article>
         <article class="cl2-kc"><header><b>هالشهر</b><span>${N(H.month)}</span></header>
@@ -138,7 +143,7 @@
         if (c.archived) return out;
         if (c.ils > SMALL && c.payDays !== null && c.payDays > 30) out.push('آخر دفعة قبل ' + c.payDays + ' يوم');
         if (c.ils > 2000) out.push('إله أكثر من 2,000 ₪');
-        if (c.missLast) out.push('راتب ' + D.lastLabel + ' ناقص');
+        if (c.missLast) out.push(T.subW + ' ' + D.lastLabel + ' ناقص');
         return out;
     }
     const salary = (c) => c.subs.reduce((a, s) => a + s.amount, 0);
@@ -154,12 +159,12 @@
     const COLS = [
         { k: 'n', t: 'الاسم', v: (c) => norm(title(c)) },
         { k: 'pay', t: 'آخر دفعة', v: (c) => (c.payDays === null ? -1 : c.payDays) },
-        { k: 'ms', t: 'راتب شهري', v: (c) => salary(c) },
+        { k: 'ms', t: T.sub, v: (c) => salary(c) },
         { k: 'bal', t: 'الرصيد', v: (c) => c.ils },
     ];
-    const LBL = { n: ['من أ لـ ي', 'من ي لـ أ'], pay: ['الأقدم دفعة أول', 'الأحدث دفعة أول'], ms: ['الراتب الأعلى أول', 'الراتب الأقل أول'], bal: ['اللي إله الأكثر أول', 'اللي عليه الأكثر أول'] };
+    const LBL = { n: ['من أ لـ ي', 'من ي لـ أ'], pay: ['الأقدم دفعة أول', 'الأحدث دفعة أول'], ms: T.subHi, bal: ['اللي إله الأكثر أول', 'اللي عليه الأكثر أول'] };
     // الفلتر الأساسي «الكل»، والترتيب بيضل على آخر واحد استعملته (م. محمد 15/11).
-    const SORT_KEY = 'cp.workers.sort';
+    const SORT_KEY = 'cp.' + (D.kind === 'worker' ? 'workers' : 'suppliers') + '.sort';
     let tab = 'all', sort = { k: 'bal', dir: 0 };
     try { const v = JSON.parse(localStorage.getItem(SORT_KEY) || 'null'); if (v && COLS.some((c) => c.k === v.k) && (v.dir === 0 || v.dir === 1)) sort = v; } catch (e) { /* بدون تخزين */ }
     function keepSort() { try { localStorage.setItem(SORT_KEY, JSON.stringify(sort)); } catch (e) { /* بدون تخزين */ } }
@@ -209,11 +214,11 @@
                 <div class="cl-menu" hidden>
                     <a href="${esc(c.pdf)}" target="_blank" rel="noopener">كشف حساب</a>
                     <button type="button" data-act="edit">تعديل</button>
-                    <button type="button" data-act="subs">راتب شهري</button>
+                    <button type="button" data-act="subs">${T.sub}</button>
                     <hr>
                     ${c.archived ? '<button type="button" data-act="restore">استرجاع من الأرشيف</button>' : '<button type="button" class="danger" data-act="archive">أرشفة</button>'}
                 </div></td></tr>`).join('')
-            : `<tr><td colspan="5" class="cl-empty">${q ? 'ما لقينا موظف بهالاسم.' : 'ما في موظفين هون.'}</td></tr>`;
+            : `<tr><td colspan="5" class="cl-empty">${q ? 'ما لقينا ' + T.one + ' بهالاسم.' : 'ما في ' + T.many + ' هون.'}</td></tr>`;
         $('clHint').textContent = (q ? 'البحث بيدوّر بكل التابات · ' : '') + `مرتّب حسب ${COLS.find((x) => x.k === sort.k).t}: ${LBL[sort.k][sort.dir]}`;
         if (D.flash) { const el = document.querySelector('#clBody tr.is-new'); if (el) el.scrollIntoView({ block: 'center' }); D.flash = 0; }
     }
@@ -260,7 +265,7 @@
         const starts = (c) => norm(c.name).startsWith(q);
         sugRows = pool.filter((c) => hit(c).includes(q)).sort((a, b) => (starts(b) - starts(a)) || title(a).localeCompare(title(b), 'ar')).slice(0, 7);
         $('clSug').innerHTML = sugRows.map((c, i) => `<button type="button" role="option" id="sug${i}" class="${i === sugI ? 'on' : ''}" data-s="${c.id}"><span><b>${esc(title(c))}</b><small>${esc(subLine(c))}</small></span>${balCell(c)}</button>`).join('')
-            + `<button type="button" role="option" id="sug${sugRows.length}" class="cl2-sug-new${sugI === sugRows.length ? ' on' : ''}" data-s="new">＋ ضيفه موظف جديد «${esc($('clQ').value.trim())}»</button>`;
+            + `<button type="button" role="option" id="sug${sugRows.length}" class="cl2-sug-new${sugI === sugRows.length ? ' on' : ''}" data-s="new">＋ ضيفه ${T.one} جديد «${esc($('clQ').value.trim())}»</button>`;
         $('clSug').hidden = false;
         $('clQ').setAttribute('aria-expanded', 'true');
         $('clQ').setAttribute('aria-activedescendant', sugI >= 0 ? 'sug' + sugI : '');
@@ -283,7 +288,7 @@
     /* ——— نافذة الإضافة والتعديل + الاشتراك الشهري ——— */
     const fOrg = $('fOrg'), fName = $('fName'), fPhone = $('fPhone'), fNotes = $('fNotes'), save = $('fSave');
     let editing = null, mode = 'edit', allowNew = 0, subs = null, addOpen = false, offAsk = false;
-    function typeName(id) { const t = D.types.find((x) => x.id === +id); return t ? t.name : 'راتب'; }
+    function typeName(id) { const t = D.types.find((x) => x.id === +id); return t ? t.name : T.subW; }
     function paintSubs() {
         const box = $('clSubs');
         // «راتب شهري» نافذة لحاله من ⋯، بنفس آلية اشتراك الزبون (المرحلة 1).
@@ -292,7 +297,7 @@
         const total = subs.rows.reduce((a, r) => a + (parseFloat(r.amount) || 0), 0);
         const used = new Set(subs.rows.map((r) => +r.type));
         const menu = D.types.filter((t) => !used.has(t.id)).map((t) => `<button type="button" data-add="${t.id}">${esc(t.name)}</button>`).join('');
-        box.innerHTML = `<div class="cl2-sw"><span>إله راتب شهري</span><button type="button" class="cl2-switch${subs.on ? ' on' : ''}" id="clSw" role="switch" aria-checked="${subs.on}" aria-label="إله راتب شهري"></button></div>
+        box.innerHTML = `<div class="cl2-sw"><span>إله ${T.sub}</span><button type="button" class="cl2-switch${subs.on ? ' on' : ''}" id="clSw" role="switch" aria-checked="${subs.on}" aria-label="إله ${T.sub}"></button></div>
             <input type="hidden" name="subs_sent" value="1"><input type="hidden" name="subs_on" value="${subs.on ? 1 : 0}">
             ${offAsk ? `<div class="cl2-off"><b>بدك تشيل كل بنوده الشهرية؟</b><p>الأشهر اللي انضافت قبل بتضل زي ما هي بالكشف.</p><div><button type="button" class="cp-btn cp-btn-primary" id="clOffOk">شيل الكل</button><button type="button" class="cp-btn cp-btn-ghost" id="clOffNo">إلغاء</button></div></div>` : ''}
             ${subs.on && !offAsk ? `<div class="cl2-svl">${subs.rows.map((r, i) => `<div class="cl2-sv"><label for="sa${i}">${esc(typeName(r.type))}</label>
@@ -300,7 +305,7 @@
                 <span class="cp-amt"><input id="sa${i}" name="subs[${i}][amount]" data-i="${i}" inputmode="decimal" dir="ltr" placeholder="0.00" value="${esc(r.amount)}" aria-label="مبلغ ${esc(typeName(r.type))} الشهري"><span class="cl2-cur">₪</span></span>
                 <button type="button" class="cl2-x" data-rm="${i}" aria-label="شيل ${esc(typeName(r.type))}">✕</button></div>`).join('')}
                 <div class="cl2-addw"><button type="button" class="cl2-addb" id="clAddB">＋ أضف</button>
-                ${addOpen ? `<div class="cl-menu cl2-amenu">${menu || '<span class="cl2-mg">كل الأنواع مضافة</span>'}<span class="cl2-mg">الأنواع من الإعدادات ← مستحقات الموظفين</span></div>` : ''}</div></div>
+                ${addOpen ? `<div class="cl-menu cl2-amenu">${menu || '<span class="cl2-mg">كل الأنواع مضافة</span>'}<span class="cl2-mg">الأنواع من الإعدادات ← ${T.types}</span></div>` : ''}</div></div>
                 ${subs.rows.length ? `<div class="cl2-tot"><span>المجموع الشهري</span>${N(num(total) + ' ₪')}</div>` : ''}` : ''}`;
     }
     function openSheet(c, m) {
@@ -310,7 +315,7 @@
         $('clPanel').value = mode;
         allowNew = 0; addOpen = false; offAsk = false;
         subs = { on: !!(c && c.subs.length), had: !!(c && c.subs.length), rows: c ? c.subs.map((s) => ({ type: s.type, amount: String(s.amount) })) : [] };
-        $('clSheetTitle').textContent = mode === 'subs' ? 'راتب شهري · ' + title(c) : (c ? 'تعديل الموظف' : 'موظف جديد');
+        $('clSheetTitle').textContent = mode === 'subs' ? T.sub + ' · ' + title(c) : (c ? 'تعديل ال' + T.one : T.one + ' جديد');
         $('clForm').action = c ? c.update : D.storeUrl;
         $('clMethod').value = c ? 'PUT' : 'POST';
         $('clReturn').value = c && D.back === 'show' ? 'show' : 'list';
@@ -370,7 +375,7 @@
 
     @if($errors->any() && old('return') === 'list')
         openSheet(null);
-        fOrg.value = @json(old('job_title', ''));
+        fOrg.value = @json(old($t['detail'], ''));
         fName.value = @json(old('name', ''));
         fPhone.value = @json(old('phone', ''));
         fNotes.value = @json(old('notes', ''));
