@@ -111,7 +111,6 @@
     ],
     'today' => now()->toDateString(),
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) !!}</script>
-<script src="{{ asset('assets/js/cp-date.js') }}?v={{ @filemtime(public_path('assets/js/cp-date.js')) }}"></script>
 <script>
 (function () {
     const D = JSON.parse(document.getElementById('csData').textContent);
@@ -264,7 +263,7 @@
                     ${amountCell(m)}
                     ${filtered ? '<span></span>' : balCell(m.after, m.currency)}
                     <span class="cs-act">${m.edit ? `<button type="button" class="cl-more" aria-label="خيارات">⋯</button>
-                        <div class="cl-menu" hidden><a href="${esc(m.edit)}">تعديل</a><hr><button type="button" class="danger" data-del="${esc(m.id)}">حذف</button></div>` : ''}</span>
+                        <div class="cl-menu" hidden>${m.ef ? `<button type="button" data-edit="${esc(m.id)}">تعديل</button>` : `<a href="${esc(m.edit)}">تعديل</a>`}<hr><button type="button" class="danger" data-del="${esc(m.id)}">حذف</button></div>` : ''}</span>
                 </div>`).join('')
                 : `<p class="cl-empty">ما في حركات${range || filtered ? ' بهالفلتر' : ' لهالزبون لسا'}.</p>`;
         } else {
@@ -314,6 +313,8 @@
     $('mOther').addEventListener('click', (e) => { const b = e.target.closest('[data-o]'); if (b) { closeMenus(); openTx(b.dataset.o, {}); } });
 
     $('csTable').addEventListener('click', (e) => {
+        const ed = e.target.closest('[data-edit]');
+        if (ed) { closeMenus(); openEdit(M.find((x) => x.id === ed.dataset.edit)); return; }
         const b = e.target.closest('[data-del]'); if (!b) return;
         closeMenus();
         const m = M.find((x) => x.id === b.dataset.del);
@@ -445,7 +446,7 @@
             const t = L.serviceTypes.find((x) => x.id === opt.typeId);
             title = 'خدمة · ' + t.name;
             tx.type = t;
-            tx.sub = subOf(t.id);
+            tx.sub = opt.edit ? null : subOf(t.id);
             if (tx.sub) {
                 action = tx.sub.url;
                 tx.p = firstMissing(tx.sub); tx.stop = false; tx.noteAuto = true; subReset();
@@ -491,6 +492,56 @@
         wireTx();
         if (tx.sub) subPaint(true);
         setTimeout(() => { const f = $('xWhat') || $('xAmt'); f.focus(); if (tx && tx.sub) f.select(); }, 30);
+    }
+    /* ——— التعديل = نفس نافذة الإضافة معبّاية (قرار 10/12/2026) ——— */
+    function openEdit(m) {
+        const ef = m && m.ef;
+        if (!ef) { if (m && m.edit) location.href = m.edit; return; }
+        const o = { edit: ef };
+        let kind;
+        if (ef.type === 'service') {
+            kind = 'service';
+            if (ef.svcType && L.serviceTypes.some((t) => t.id === ef.svcType)) o.typeId = ef.svcType; else o.free = true;
+        } else if (ef.type === 'payment') {
+            kind = ef.out ? 'refund' : 'payment';
+            o.methodId = L.methods.some((p) => p.id === ef.method) ? ef.method : (L.methods[0] || {}).id;
+        } else if (ef.type === 'goods') kind = ef.discount ? 'discount' : 'goods';
+        else if (ef.type === 'memo') kind = 'memo';
+        else { location.href = m.edit; return; }
+        openTx(kind, o);
+        tx.edit = m;
+        fillEdit(ef);
+    }
+    function fillEdit(ef) {
+        const v = (id, val) => { const el = $(id); if (el && val != null) el.value = val; };
+        $('txTitle').textContent = 'تعديل ' + $('txTitle').textContent;
+        $('txForm').action = ef.url;
+        $('txHidden').insertAdjacentHTML('beforeend', hidden('_method', 'PUT'));
+        // الدرج والصندوق بيضلوا زي ما هم إلا إذا غيّرت الدرج
+        const fund = $('txHidden').querySelector('[name="fund_id"]'); if (fund) fund.remove();
+        if (tx.kind === 'memo') {
+            $('txHidden').querySelector('[name="reason"]').value = ef.reason || 'opening';
+            const dir = $('xDir');
+            if (ef.transfer) { dir.closest('.cl-field').hidden = true; }
+            dir.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.d === ef.direction));
+            $('xDirIn').value = ef.direction;
+        }
+        if (tx.kind === 'payment') {
+            const pm = $('txHidden').querySelector('[name="payment_method_id"]'); if (pm) pm.remove();
+            $('txFields').insertAdjacentHTML('afterbegin', `<div class="cl-field"><label>الدرج</label><div class="cl-seg cs-mseg" id="xMSeg">${L.methods.map((p) => `<button type="button" data-pm="${p.id}"${p.id === tx.opt.methodId ? ' class="on"' : ''}>${esc(p.name)}</button>`).join('')}</div>
+                <input type="hidden" name="payment_method_id" id="xPmIn" value="${esc(tx.opt.methodId)}"></div>`);
+            $('xMSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-pm]'); if (!b) return; $('xMSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); $('xPmIn').value = b.dataset.pm; $('txTitle').textContent = 'تعديل دفعة · ' + b.textContent; });
+        }
+        if (tx.kind === 'refund') v('xMethod', ef.method);
+        if ($('xWhat') && ef.title) v('xWhat', ef.title);
+        if (ef.phase && $('xPhase')) { const b = $('xPhase').querySelector(`[data-p="${ef.phase}"]`); if (b) b.click(); }
+        setCur(ef.cur);
+        v('xAmt', String(ef.amt));
+        if (ef.rate) v('xRate', String(ef.rate));
+        if ($('xDate') && ef.date) { $('xDate').value = dayLabel(ef.date); cpDate.sync($('xDate')); }
+        v('xNotes', ef.notes);
+        $('txSave').textContent = 'احفظ التعديل';
+        check();
     }
     function setCur(id) {
         const c = curOf(id);
@@ -598,7 +649,7 @@
         let sign = KIND[tx.kind].sign;
         if (tx.kind === 'memo') sign = $('xDirIn').value === 'owed_to_us' ? 1 : -1;
         const cur = tx.kind === 'memo' ? c.code : 'ILS';
-        const nowV = balanceBy(cur), after = nowV + sign * ils;
+        const nowV = balanceBy(cur) - (tx.edit && tx.edit.currency === cur ? tx.edit.delta : 0), after = nowV + sign * ils;
         const box = (lab, v) => { const cls = Math.abs(v) < 0.005 ? 'zero' : (v > 0 ? 'due' : 'credit'); return `<span class="cs-bl"><span>${lab}</span><b class="${cls}">${cls === 'zero' ? 'مسدّد' : N(num(v) + ' ' + esc(sym(cur)))}</b></span>`; };
         $('txAfter').innerHTML = box('رصيده هلأ', nowV) + (ils ? box(KIND[tx.kind].after, after) : '');
         paintHint();
@@ -608,7 +659,7 @@
             if (ils && day) {
                 const group = { service: 'svc', payment: 'pay' }[tx.kind] || 'other';
                 const dd = new Date(day + 'T00:00:00');
-                dup = M.find((m) => m.group === group && Math.abs(Math.abs(m.delta) - ils) < 0.005
+                dup = M.find((m) => m.group === group && !(tx.edit && m.id === tx.edit.id) && Math.abs(Math.abs(m.delta) - ils) < 0.005
                     && Math.abs((new Date(m.date + 'T00:00:00') - dd) / 864e5) <= 3);
             }
             $('txDup').hidden = !dup;
@@ -654,6 +705,12 @@
         else if (qk === 'take') openTx('goods', {});
         else if (qk === 'give') openTx('service', { free: true });
         if (qk) history.replaceState(null, '', location.pathname);
+        const ek = new URLSearchParams(location.search).get('edit');
+        if (ek) {
+            const m = M.find((x) => x.ef && x.ef.key === ek);
+            if (m) openEdit(m);
+            history.replaceState(null, '', location.pathname);
+        }
     }
 })();
 </script>

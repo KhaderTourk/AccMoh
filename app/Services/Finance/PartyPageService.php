@@ -40,6 +40,7 @@ class PartyPageService
                     'title' => (string) $c->title,
                     'icon' => $isWorker ? 'badge' : 'local_shipping',
                     'edit' => route('cp.vendor-charges.edit', $c),
+                    'ef' => \App\Support\EditForm::of($c),
                     'delete' => route('cp.vendor-charges.destroy', $c),
                     'fx' => $this->fx($c),
                 ]);
@@ -63,6 +64,7 @@ class PartyPageService
                 'title' => ($isPerson ? ($out ? 'مدين · ' : 'دائن · ') : 'دفعة · ').$method,
                 'icon' => $isPerson && ! $out ? 'south_west' : 'payments',
                 'edit' => route('cp.payments.edit', $p),
+                    'ef' => \App\Support\EditForm::of($p),
                 'delete' => route('cp.payments.destroy', $p),
                 'fx' => $this->fx($p),
             ]);
@@ -76,6 +78,7 @@ class PartyPageService
                 'title' => $discount ? 'خصم' : 'بضاعة أخدها منا'.($g->title ? ' · '.$g->title : ''),
                 'icon' => $discount ? 'percent' : 'inventory_2',
                 'edit' => route('cp.client-goods-takes.edit', $g),
+                    'ef' => \App\Support\EditForm::of($g),
                 'delete' => route('cp.client-goods-takes.destroy', $g),
                 'fx' => $this->fx($g),
             ]);
@@ -95,6 +98,7 @@ class PartyPageService
                     'tag' => 'بدون درج',
                     'icon' => 'sync_alt',
                     'edit' => route('cp.balance-memos.edit', $m),
+                    'ef' => \App\Support\EditForm::of($m),
                     'delete' => route('cp.balance-memos.destroy', $m),
                     'fx' => null,
                 ]);
@@ -107,6 +111,7 @@ class PartyPageService
                 'title' => $m->statementTitle(),
                 'icon' => $transfer ? 'swap_horiz' : 'history',
                 'edit' => route('cp.balance-memos.edit', $m),
+                    'ef' => \App\Support\EditForm::of($m),
                 'delete' => route('cp.balance-memos.destroy', $m),
                 'fx' => null,
             ]);

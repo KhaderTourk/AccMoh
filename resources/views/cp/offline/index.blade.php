@@ -58,9 +58,11 @@
         <div class="grid md:grid-cols-2 gap-3">
             <div>
                 <label class="text-xs">التاريخ *</label>
-                <div class="relative" data-date-wrap>
-                    <input type="text" data-date-display x-model="form.occurred_on" inputmode="none" placeholder="اختر التاريخ" autocomplete="off" dir="ltr" maxlength="10" required class="w-full rounded-xl border px-3 py-2 dark:bg-slate-700 text-left cursor-pointer caret-transparent" style="padding-right: 2.75rem">
-                    @include('cp.partials.date-picker-button')
+                {{-- تقويم براند الموحّد (قرار 10/12/2026) --}}
+                <div class="cp-date">
+                    <input type="text" data-cp-date data-today="{{ \App\Support\DateRange::display(now()) }}" x-model="form.occurred_on" inputmode="numeric" placeholder="يوم/شهر/سنة" autocomplete="off" dir="ltr" maxlength="10" required aria-label="التاريخ">
+                    <button type="button" class="cp-date-today" data-cp-today hidden>اليوم</button>
+                    <button type="button" class="cp-date-cal" data-cp-cal aria-label="اختار من التقويم"><span class="material-symbols-outlined">calendar_month</span></button>
                 </div>
             </div>
             <div>
@@ -149,7 +151,7 @@
 <script>
 function offlineWorkspace() {
     const now = new Date();
-    const today = String(now.getDate()).padStart(2, '0') + '\\' + String(now.getMonth() + 1).padStart(2, '0') + '\\' + now.getFullYear();
+    const today = now.getDate() + '/' + (now.getMonth() + 1) + '/' + now.getFullYear();
     return {
         online: navigator.onLine,
         busy: false,

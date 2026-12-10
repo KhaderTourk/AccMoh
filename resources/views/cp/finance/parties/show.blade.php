@@ -136,7 +136,6 @@
     'urls' => $urls,
     'today' => now()->toDateString(),
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) !!}</script>
-@if($kind === 'worker' || $isPerson)<script src="{{ asset('assets/js/cp-date.js') }}?v={{ @filemtime(public_path('assets/js/cp-date.js')) }}"></script>@endif
 <script>
 (function () {
     const D = JSON.parse(document.getElementById('csData').textContent);
@@ -280,7 +279,7 @@
                     ${amountCell(m)}
                     ${filtered ? '<span></span>' : balCell(m.after, m.currency)}
                     <span class="cs-act"><button type="button" class="cl-more" aria-label="خيارات">⋯</button>
-                        <div class="cl-menu" hidden><a href="${esc(m.edit)}">تعديل</a><hr><button type="button" class="danger" data-del="${esc(m.id)}">حذف</button></div></span>
+                        <div class="cl-menu" hidden>${m.ef ? `<button type="button" data-edit="${esc(m.id)}">تعديل</button>` : `<a href="${esc(m.edit)}">تعديل</a>`}<hr><button type="button" class="danger" data-del="${esc(m.id)}">حذف</button></div></span>
                 </div>`).join('')
                 : `<p class="cl-empty">ما في حركات${range || filtered ? ' بهالفلتر' : ' لسا'}.</p>`;
         } else {
@@ -335,6 +334,8 @@
     $('mOther').addEventListener('click', (e) => { const b = e.target.closest('[data-o]'); if (b) { closeMenus(); openTx(b.dataset.o, {}); } });
 
     $('csTable').addEventListener('click', (e) => {
+        const ed = e.target.closest('[data-edit]');
+        if (ed) { closeMenus(); openEdit(M.find((x) => x.id === ed.dataset.edit)); return; }
         const b = e.target.closest('[data-del]'); if (!b) return;
         closeMenus();
         const m = M.find((x) => x.id === b.dataset.del);
@@ -377,14 +378,9 @@
     const hidden = (n, v) => `<input type="hidden" name="${n}" value="${esc(v)}">`;
     const curOptions = () => L.currencies.map((c) => `<option value="${c.id}" data-code="${esc(c.code)}">${esc(c.code)} ${esc(c.symbol)}</option>`).join('');
     function dateField(name) {
-        // الأشخاص (1/12/2026): نفس خانة التاريخ تبعت الزبائن لكل النوافذ (تقويم براند، «اليوم» بس لما يتغيّر، الأسهم).
-        if (PERSON) return `<div class="cl-field"><label for="xDate">التاريخ</label>${cpDate.html({ id: 'xDate', name, today: dayLabel(D.today), label: 'التاريخ' })}`
+        // تقويم براند الموحّد لكل النوافذ (الأشخاص 1/12، وكل النظام 10/12/2026)
+        return `<div class="cl-field"><label for="xDate">التاريخ</label>${cpDate.html({ id: 'xDate', name, today: dayLabel(D.today), label: 'التاريخ' })}`
             + '<small class="cl-err" id="xDateErr" hidden>التاريخ لازم يكون يوم/شهر/سنة</small></div>';
-        return `<div class="cl-field"><label for="xDate">التاريخ</label><div class="cs-date-in">
-            <input id="xDate" name="${name}" inputmode="numeric" dir="ltr" placeholder="يوم/شهر/سنة" value="${dayLabel(D.today)}">
-            <button type="button" class="cs-today" id="xToday">اليوم</button>
-            <label class="cs-cal" title="اختار من التقويم"><span class="material-symbols-outlined">calendar_month</span><input type="date" id="xPick" tabindex="-1"></label>
-        </div><small class="cl-err" id="xDateErr" hidden>التاريخ لازم يكون يوم/شهر/سنة</small></div>`;
     }
     function moneyFields(label) {
         return `<div class="cs-two"><div class="cl-field"><label for="xAmt">${label}</label><input id="xAmt" inputmode="decimal" dir="ltr" placeholder="0.00"><small class="cs-hint" id="xHint"></small></div>
@@ -564,13 +560,13 @@
             } else if ($('xOtherAfter')) { $('xOtherAfter').textContent = ''; }
         }
         const curKey = tx.plain ? code : 'ILS';
-        const after = balanceBy(curKey) + sign * ils;
+        const after = balanceBy(curKey) - (tx.edit && tx.edit.currency === curKey ? tx.edit.delta : 0) + sign * ils;
         $('txAfter').innerHTML = ils ? 'الرصيد بعدها: ' + balCell(after, curKey) + (Math.abs(after) >= 0.005 ? ` <small>(${word(after)})</small>` : '') : '';
         let dup = null;
         if (ils && day && tx.kind !== 'transfer') {
             const group = KIND[tx.kind].group;
             const dd = new Date(day + 'T00:00:00');
-            dup = M.find((m) => m.group === group && Math.abs(Math.abs(m.delta) - ils) < 0.005 && Math.abs((new Date(m.date + 'T00:00:00') - dd) / 864e5) <= 3);
+            dup = M.find((m) => m.group === group && !(tx.edit && m.id === tx.edit.id) && Math.abs(Math.abs(m.delta) - ils) < 0.005 && Math.abs((new Date(m.date + 'T00:00:00') - dd) / 864e5) <= 3);
         }
         $('txDup').hidden = !dup;
         if (dup) $('txDupTxt').textContent = `في حركة بنفس المبلغ بتاريخ ${dayLabel(dup.date)}: ${dup.title}. تأكد إنها مش مكررة.`;
@@ -766,7 +762,7 @@
         $('xIls').innerHTML = fx && ils ? '= <b>' + NB(num(ils) + ' ₪') + '</b>' : '';
         const sr = sysRate(c.id), cur = parseFloat($('xRate').value);
         $('xRateSys').innerHTML = !fx ? '' : (!sr || Math.abs(cur - sr) < 1e-9 ? 'السعر العالمي' : '<button type="button" class="cp-use" data-rate-sys="1" title="رجّع السعر العالمي">↺ السعر العالمي</button>');
-        const nowV = balanceBy('ILS'), after = nowV + (tx.p ? tx.sign : 1) * ils;
+        const nowV = balanceBy('ILS') - (tx.edit && tx.edit.currency === 'ILS' ? tx.edit.delta : 0), after = nowV + (tx.p ? tx.sign : 1) * ils;
         const box = (lab, v) => { const cls = tone(v); return `<span class="cs-bl"><span>${lab}</span><b class="${cls}">${cls === 'zero' ? 'مسدّد' : NB(num(v) + ' ₪')}</b></span>`; };
         $('txAfter').innerHTML = box('رصيده هلأ', nowV) + (ils ? box(tx.p ? 'بعدها' : 'بعد المستحق', after) : '');
         wHint();
@@ -777,7 +773,7 @@
             let dup = null;
             if (ils && day) {
                 const dd = new Date(day + 'T00:00:00');
-                dup = M.find((m) => m.group === (tx.group || 'g1') && Math.abs(Math.abs(m.delta) - ils) < 0.005 && Math.abs((new Date(m.date + 'T00:00:00') - dd) / 864e5) <= 3);
+                dup = M.find((m) => m.group === (tx.group || 'g1') && !(tx.edit && m.id === tx.edit.id) && Math.abs(Math.abs(m.delta) - ils) < 0.005 && Math.abs((new Date(m.date + 'T00:00:00') - dd) / 864e5) <= 3);
             }
             $('txDup').hidden = !dup;
             if (dup) $('txDupTxt').textContent = `في حركة بنفس المبلغ بتاريخ ${dayLabel(dup.date)}: ${dup.title}. تأكد إنها مش مكررة.`;
@@ -825,6 +821,58 @@
             if (tx && tx.w && e.key === 'Enter' && ['xAmt', 'xRate', 'xDate', 'xD1', 'xD2'].includes(e.target.id)) { e.preventDefault(); if (!$('txSave').disabled) $('txForm').requestSubmit(); }
         });
         document.addEventListener('click', (e) => { const m = $('xCurM'); if (m && !m.hidden && !e.target.closest('.cp-cur')) m.hidden = true; });
+    }
+
+    /* ——— التعديل = نفس نافذة الإضافة معبّاية (قرار 10/12/2026) ——— */
+    function openEdit(m) {
+        const ef = m && m.ef;
+        if (!ef) { if (m && m.edit) location.href = m.edit; return; }
+        const okMethod = (id) => (L.methods.some((p) => p.id === id) ? id : (L.methods[0] || {}).id);
+        if (ef.type === 'charge') {
+            const t = ef.chargeType ? (L.dueTypes || []).find((x) => x.id === ef.chargeType) : null;
+            if (WORKER) openW('wcharge', { type: t || null, sub: null }); else openTx('charge', { typeId: t ? t.id : null });
+            if (!t && ef.chargeType) $('txHidden').insertAdjacentHTML('beforeend', hidden('charge_type_id', ef.chargeType));
+            if (!$('xWhat')) $('txHidden').insertAdjacentHTML('beforeend', hidden('title', ef.title));
+            if ($('xBill')) $('xBill').closest('.cl-field').hidden = true;
+        } else if (ef.type === 'payment') {
+            if (PERSON) openTx(ef.out ? 'give' : 'take', { methodId: okMethod(ef.method) });
+            else if (ef.pkind === 'advance') openTx('advance', {});
+            else openTx('pay', { methodId: okMethod(ef.method) });
+        } else if (ef.type === 'goods') openTx(ef.discount ? 'discount' : 'goods', {});
+        else if (ef.type === 'memo' && ef.reason === 'no_drawer' && PERSON) openTx(ef.direction === 'owed_to_us' ? 'ndDebit' : 'ndCredit', {});
+        else if (ef.type === 'memo') openTx('memo', {});
+        else { location.href = m.edit; return; }
+        tx.edit = m;
+        const v = (id, val) => { const el = $(id); if (el && val != null) el.value = val; };
+        $('txTitle').textContent = 'تعديل ' + $('txTitle').textContent;
+        $('txForm').action = ef.url;
+        $('txHidden').insertAdjacentHTML('beforeend', hidden('_method', 'PUT'));
+        const fund = $('txHidden').querySelector('[name="fund_id"]'); if (fund) fund.remove();
+        if (tx.kind === 'memo') {
+            const r = $('txHidden').querySelector('[name="reason"]'); if (r) r.value = ef.reason || 'opening';
+            const dir = $('xDir');
+            if (ef.transfer) { dir.closest('.cl-field').hidden = true; }
+            dir.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.d === ef.direction));
+            $('xDirIn').value = ef.direction;
+        }
+        if (['pay', 'give', 'take'].includes(tx.kind)) {
+            const pm = $('txHidden').querySelector('[name="payment_method_id"]'); if (pm) pm.remove();
+            const cur = okMethod(ef.method);
+            $('txFields').insertAdjacentHTML('afterbegin', `<div class="cl-field"><label>الدرج</label><div class="cl-seg cs-mseg" id="xMSeg">${L.methods.map((p) => `<button type="button" data-pm="${p.id}"${p.id === cur ? ' class="on"' : ''}>${esc(p.name)}</button>`).join('')}</div>
+                <input type="hidden" name="payment_method_id" id="xPmIn" value="${esc(cur)}"></div>`);
+            const base = $('txTitle').textContent.split(' · ')[0];
+            $('xMSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-pm]'); if (!b) return; $('xMSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); $('xPmIn').value = b.dataset.pm; $('txTitle').textContent = base + ' · ' + b.textContent; });
+        }
+        if (tx.kind === 'advance') v('xMethod', ef.method);
+        if ($('xWhat')) v('xWhat', tx.kind === 'ndDebit' || tx.kind === 'ndCredit' ? ef.notes : (ef.title || ''));
+        if ($('xCurB') && tx.w) wSetCur(ef.cur);
+        else if ($('xCur') && $('xCur').tagName === 'SELECT') { $('xCur').value = ef.cur; $('xCur').dispatchEvent(new Event('change', { bubbles: true })); }
+        v('xAmt', String(ef.amt));
+        if (ef.rate) v('xRate', String(ef.rate));
+        if ($('xDate') && ef.date) { $('xDate').value = dayLabel(ef.date); cpDate.sync($('xDate')); }
+        if (!(tx.kind === 'ndDebit' || tx.kind === 'ndCredit')) v('xNotes', ef.notes);
+        $('txSave').textContent = 'احفظ التعديل';
+        if (tx.w) wCheck(); else check();
     }
 
     /* ——— الرواتب والاشتراكات الشهرية ——— */
@@ -888,6 +936,12 @@
             else if (qk === 'give' && KIND.goods && !WORKER) openTx('goods', {});
         }
         if (qk) history.replaceState(null, '', location.pathname);
+        const ek = new URLSearchParams(location.search).get('edit');
+        if (ek) {
+            const m = M.find((x) => x.ef && x.ef.key === ek);
+            if (m) openEdit(m);
+            history.replaceState(null, '', location.pathname);
+        }
     }
 })();
 </script>

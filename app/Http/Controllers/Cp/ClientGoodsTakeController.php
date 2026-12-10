@@ -53,6 +53,11 @@ class ClientGoodsTakeController extends Controller
 
     public function edit(ClientGoodsTake $clientGoodsTake)
     {
+        // التعديل = نفس نافذة الإضافة بالبروفايل (قرار 10/12/2026): الصفحة القديمة بتحوّل للنافذة.
+        $to = $this->redirectTo($clientGoodsTake);
+        if ($to !== route('cp.clients.index')) {
+            return redirect($to.'?edit=goods-'.$clientGoodsTake->id);
+        }
         $clientGoodsTake->load(['party', 'client', 'currency', 'fxCurrency']);
 
         return view('cp.finance.client-goods-takes.form', [

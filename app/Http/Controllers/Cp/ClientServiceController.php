@@ -79,6 +79,10 @@ class ClientServiceController extends Controller
 
     public function edit(ClientService $clientService)
     {
+        // التعديل = نفس نافذة الإضافة بالبروفايل (قرار 10/12/2026): الصفحة القديمة بتحوّل للنافذة.
+        if ($clientService->client_id) {
+            return redirect()->route('cp.clients.show', [$clientService->client_id, 'edit' => 'service-'.$clientService->id]);
+        }
         $clientService->load(['currency', 'fxCurrency', 'serviceType']);
 
         return view('cp.finance.client-services.form', [

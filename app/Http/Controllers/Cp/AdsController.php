@@ -145,13 +145,14 @@ class AdsController extends Controller
     public function storeInvoice(Request $request, AdsService $ads)
     {
         $data = $request->validate([
-            'invoice_date' => ['required', 'date'],
+            'invoice_date' => \App\Support\DateRange::inputRules(),
             'amount_usd' => ['required', 'numeric', 'gt:0'],
             'meta_ref' => ['required', 'string', 'max:100'],
             'source' => ['required', 'regex:/^\\d+:(ILS|USD)$/'],
             'usd_rate' => ['required', 'numeric', 'gt:0'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
+        $data['invoice_date'] = \App\Support\DateRange::toValidDate($data['invoice_date']);
         [$data['payment_method_id'], $data['paid_in']] = explode(':', $data['source']);
         $data['fund_id'] = Fund::business()->id;
         try {

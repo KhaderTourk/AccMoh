@@ -73,6 +73,11 @@ class PartyBalanceMemoController extends Controller
 
     public function edit(PartyBalanceMemo $balance_memo)
     {
+        // التعديل = نفس نافذة الإضافة بالبروفايل (قرار 10/12/2026): الصفحة القديمة بتحوّل للنافذة.
+        $to = $this->redirectTo($balance_memo);
+        if ($to !== route('cp.dashboard')) {
+            return redirect($to.'?edit=memo-'.$balance_memo->id);
+        }
         $balance_memo->load('party');
 
         return view('cp.finance.balance-memos.form', [

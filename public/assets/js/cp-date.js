@@ -12,6 +12,7 @@
  * كل تغيير بيطلق حدث input عادي على الخانة.
  */
 (function () {
+    if (window.cpDate) return;  // محمّل مرة وحدة من الـlayout
     const pad = (n) => String(n).padStart(2, '0');
     const parse = (v) => {
         const m = String(v || '').trim().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/);

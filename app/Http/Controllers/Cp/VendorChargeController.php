@@ -49,6 +49,10 @@ class VendorChargeController extends Controller
 
     public function edit(VendorCharge $vendorCharge)
     {
+        // التعديل = نفس نافذة الإضافة بالبروفايل (قرار 10/12/2026): الصفحة القديمة بتحوّل للنافذة.
+        if ($vendorCharge->vendor) {
+            return redirect()->route('cp.'.$vendorCharge->vendor->type->routePrefix().'.show', [$vendorCharge->vendor_id, 'edit' => 'charge-'.$vendorCharge->id]);
+        }
         $vendorCharge->load(['vendor', 'currency', 'fxCurrency']);
 
         return view('cp.finance.vendor-charges.form', [

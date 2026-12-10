@@ -38,6 +38,8 @@
         <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block" rel="stylesheet">
     </noscript>
     <script src="https://cdn.tailwindcss.com"></script>
+    {{-- تقويم براند الموحّد لكل خانات التاريخ (قرار 10/12/2026) --}}
+    <script src="{{ asset('assets/js/cp-date.js') }}?v={{ @filemtime(public_path('assets/js/cp-date.js')) ?: time() }}"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
     <script>
         tailwind.config = {
