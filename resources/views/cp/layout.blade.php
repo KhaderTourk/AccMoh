@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html class="cp-admin" dir="rtl" lang="ar">
+<html class="cp-admin{{ request()->boolean('embed') ? ' cp-embed' : '' }}" dir="rtl" lang="ar">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -89,6 +89,10 @@
             });
             window.addEventListener('pagehide', function () { set(H, String(Date.now())); });
             window.addEventListener('pageshow', function (e) {
+                // رجوع بالمتصفح لصفحة محفوظة: نجيبها من جديد عشان آخر تعديل يبيّن بدون ريفريش (10/12/2026)
+                if (e.persisted && navigator.onLine !== false && !window.__cpReloaded) {
+                    window.__cpReloaded = true; location.reload(); return;
+                }
                 if (!e.persisted) return;
                 apply(get(K) === '1' && recent());
             });
@@ -558,6 +562,7 @@
     </script>
     <script src="{{ asset('assets/js/cp-ui.js') }}?v={{ @filemtime(public_path('assets/js/cp-ui.js')) ?: time() }}"></script>
     <script src="{{ asset('assets/js/cp-select.js') }}?v={{ @filemtime(public_path('assets/js/cp-select.js')) ?: time() }}"></script>
+    <script src="{{ asset('assets/js/cp-inplace.js') }}?v={{ @filemtime(public_path('assets/js/cp-inplace.js')) ?: time() }}"></script>
     <script src="{{ asset('assets/js/cp-soft.js') }}?v={{ @filemtime(public_path('assets/js/cp-soft.js')) ?: time() }}"></script>
     <script src="{{ asset('assets/js/cp-table-sort.js') }}?v={{ @filemtime(public_path('assets/js/cp-table-sort.js')) ?: time() }}"></script>
     @stack('scripts')

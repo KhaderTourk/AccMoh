@@ -327,7 +327,7 @@
         check();
         setTimeout(() => { if (mode === 'subs') { const f = $('clSubs').querySelector('input[data-i], #clAddB, #clSw'); if (f) f.focus(); } else fName.focus(); }, 30);
     }
-    function closeSheet() { $('clSheet').hidden = true; if (D.back === 'show' && editing) window.location.href = editing.show; }
+    function closeSheet() { $('clSheet').hidden = true; if (window.cpEmbed) { cpEmbed.close(); return; } if (D.back === 'show' && editing) window.location.href = editing.show; }
     $('clSubs').addEventListener('click', (e) => {
         const t = e.target;
         if (t.id === 'clSw') { e.stopPropagation(); addOpen = false; if (subs.on && subs.had) offAsk = true; else { subs.on = !subs.on; if (subs.on && !subs.rows.length) addOpen = true; } paintSubs(); check(); return; }

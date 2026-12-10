@@ -280,7 +280,7 @@
         check();
         setTimeout(() => fName.focus(), 30);
     }
-    function closeSheet() { $('clSheet').hidden = true; if (D.back === 'show' && editing) window.location.href = editing.show; }
+    function closeSheet() { $('clSheet').hidden = true; if (window.cpEmbed) { cpEmbed.close(); return; } if (D.back === 'show' && editing) window.location.href = editing.show; }
 
     function check() {
         const p = fPhone.value.trim();

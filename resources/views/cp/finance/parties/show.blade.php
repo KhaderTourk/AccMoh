@@ -59,11 +59,11 @@
                 <div class="cl-menu cs-menu" id="mParty" hidden>
                     {{-- نفس خيارات ⋯ بالقائمة (15/11/2026) --}}
                     <a href="{{ $urls['pdf'] }}" target="_blank" rel="noopener">كشف حساب</a>
-                    <a href="{{ $urls['edit'] }}">تعديل</a>
+                    <a data-cp-inplace href="{{ $urls['edit'] }}">تعديل</a>
                     @if($kind === 'worker')
-                        <a href="{{ route('cp.workers.index', ['edit' => $model->id, 'panel' => 'subs', 'back' => 'show']) }}">راتب شهري</a>
+                        <a data-cp-inplace href="{{ route('cp.workers.index', ['edit' => $model->id, 'panel' => 'subs', 'back' => 'show']) }}">راتب شهري</a>
                     @elseif($kind === 'supplier')
-                        <a href="{{ route('cp.suppliers.index', ['edit' => $model->id, 'panel' => 'subs', 'back' => 'show']) }}">اشتراك شهري</a>
+                        <a data-cp-inplace href="{{ route('cp.suppliers.index', ['edit' => $model->id, 'panel' => 'subs', 'back' => 'show']) }}">اشتراك شهري</a>
                     @endif
                     <hr>
                     @if($model->is_active)
