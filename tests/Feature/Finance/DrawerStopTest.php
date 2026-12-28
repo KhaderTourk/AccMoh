@@ -105,11 +105,11 @@ class DrawerStopTest extends TestCase
         $this->assertCount(1, $line['late']);
         $this->assertSame(3, $line['new']);
         $html = $this->actingAs($this->user)->get(route('cp.balances.show', ['method' => $bank->id, 'cur' => 'ILS']))->assertOk()
-            ->assertSee('3 جديدة بعدها')->assertSee('جديدة بتاريخ قديم')->getContent();
+            ->assertSee('3 جديدة بعد ما وقفت')->assertSee('جديدة بتاريخ قديم')->getContent();
         $pos = fn ($id) => strpos($html, 'data-stop="'.$id.'"');
         $at = strpos($html, 'rc-line stop');
         $this->assertTrue($pos($e10) < $pos($e30) && $pos($e30) < $at && $at < $pos($e20) && $pos($e20) < $pos($e40));
-        $this->actingAs($this->user)->get(route('cp.balances.index'))->assertOk()->assertSee('3 جديدة');
+        $this->actingAs($this->user)->get(route('cp.balances.index'))->assertOk()->assertSee("3 بعد ما وقفت");
     }
 
     public function test_line_follows_edit_and_drops_on_delete(): void
@@ -248,5 +248,57 @@ class DrawerStopTest extends TestCase
         $client = Client::query()->create(['name' => 'زبون', 'is_active' => true]);
         $this->pay($bank, $client, 300, '1/6/2029');
         $this->actingAs($this->user)->get(route('cp.balances.show', ['method' => $bank->id]))->assertOk()->assertSee('تاريخ بالمستقبل');
+    }
+
+    protected function statusOf(PaymentMethod $m): array
+    {
+        TenantContext::set((int) $this->user->tenant_id);
+
+        return \App\Support\DrawerStatus::of(\App\Support\DrawerStatus::entries()->get($m->id.'.'.Currency::byCode('ILS')->id, collect()), $m->id, 'ILS', \App\Support\MovementHistory::load());
+    }
+
+    /** التنبيه بيطلع لحد ما يوقف ويطابق، وبيرجع مع أول حركة جديدة أو معدّلة أو محذوفة (28/12/2026). */
+    public function test_reminder_shows_until_stopped_and_matched_and_comes_back(): void
+    {
+        $bank = PaymentMethod::query()->where('slug', 'bank')->firstOrFail();
+        $client = Client::query()->create(['name' => 'زبون التنبيه', 'is_active' => true]);
+        $this->assertSame(0, \App\Support\DrawerStatus::pending());
+
+        $this->pay($bank, $client, 100, now()->subDays(3)->format('j/n/Y'));
+        $s = $this->statusOf($bank);
+        $this->assertTrue($s['needsStop'] && $s['needsMatch']);
+        $this->assertSame(1, \App\Support\DrawerStatus::pending());
+        $this->get(route('cp.dashboard'))->assertOk()->assertSee('bs-due', false);
+        $this->get(route('cp.balances.index'))->assertOk()->assertSee('لسا ما وقفت')->assertSee('لسا ما طابقت')->assertSee('rc-box  pend', false);
+
+        // ضغطة وحدة: الوقفة بتهدى والمطابقة بتضل
+        $this->mark($bank, $s['lastId']);
+        $s = $this->statusOf($bank);
+        $this->assertFalse($s['needsStop']);
+        $this->assertTrue($s['needsMatch']);
+
+        $this->post(route('cp.balances.reconcile', ['method' => $bank->id]), ['actual' => ['ILS' => 100]])->assertSessionHasNoErrors();
+        $this->statusOf($bank);
+        $this->assertSame(0, \App\Support\DrawerStatus::pending());
+        $this->get(route('cp.balances.show', ['method' => $bank->id]))->assertOk()->assertSee('مطابق')->assertDontSee('rc-al due', false)->assertDontSee('bs-due', false);
+
+        // حركة جديدة بتاريخ أقدم من العلامة بترجّع التنبيهين
+        $this->pay($bank, $client, 50, now()->subDays(9)->format('j/n/Y'));
+        $s = $this->statusOf($bank);
+        $this->assertTrue($s['needsStop'] && $s['needsMatch']);
+        $this->assertSame(1, $s['since']);
+        $this->get(route('cp.balances.index'))->assertSee('1 من آخر مطابقة')->assertSee('1 بعد ما وقفت');
+
+        // المطابقة لحالها بتهدّي «وقفت هون» كمان
+        $this->post(route('cp.balances.reconcile', ['method' => $bank->id]), ['actual' => ['ILS' => 150]])->assertSessionHasNoErrors();
+        $s = $this->statusOf($bank);
+        $this->assertFalse($s['needsStop'] || $s['needsMatch']);
+
+        // حذف حركة محسوبة بالمطابقة بيرجّعه
+        TenantContext::set((int) $this->user->tenant_id);
+        app(\App\Services\Finance\CashPaymentService::class)->reverse(CashPayment::query()->orderBy('id')->firstOrFail());
+        $s = $this->statusOf($bank);
+        $this->assertTrue($s['needsMatch']);
+        $this->assertSame(1, $s['since']);
     }
 }

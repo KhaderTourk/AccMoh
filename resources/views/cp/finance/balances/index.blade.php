@@ -62,13 +62,19 @@
                 {{-- كل عملة زي صندوق لحاله (28/12/2026): رصيدها، ووين وقفت، ومتى طابقت. --}}
                 <div class="rc-boxes">
                     @foreach($card['currencies'] as $c)
-                        <a class="rc-box {{ $c['zero'] ? 'zero' : '' }}" href="{{ route('cp.balances.show', ['method' => $card['method']->id, 'cur' => $c['code']]) }}">
+                        @php $st = $c['status']; $dm = fn ($d) => \Illuminate\Support\Carbon::parse($d)->format('j/n'); @endphp
+                        <a class="rc-box {{ $c['zero'] ? 'zero' : '' }} {{ $st['needsMatch'] || $st['needsStop'] ? 'pend' : '' }}" href="{{ route('cp.balances.show', ['method' => $card['method']->id, 'cur' => $c['code']]) }}">
                             <span class="rc-boxh"><span>{{ $c['name'] }}</span><b class="bl-money {{ $c['negative'] ? 'due' : '' }}" dir="ltr">{{ $c['symbol'] }} {{ $c['label'] }}</b></span>
-                            @if($c['used'] && (! $c['zero'] || $c['line'] || $c['match']))
+                            {{-- وردي = لسا بدها وقفة أو مطابقة (صورة drawer-alerts v1، معتمدة 28/12/2026). --}}
+                            @if($st['used'])
                                 <span class="rc-chips">
-                                    <i class="{{ $c['line'] ? 'at' : 'none' }}">⚑ {{ $c['line'] ? 'وقفت'.($c['line']['date'] ? ' '.\Illuminate\Support\Carbon::parse($c['line']['date'])->format('j/n') : '') : 'لسا ما وقفت' }}</i>
-                                    @if($c['line'] && $c['line']['new'])<i class="new">{{ $c['line']['new'] }} جديدة</i>@endif
-                                    @if($c['match'])<i class="ok">✓ طابقت {{ $c['match']->format('j/n') }}</i>@else<i class="none">لسا ما طابقت</i>@endif
+                                    @if(! $st['line'])<i class="{{ $st['needsStop'] ? 'new' : 'none' }}">⚑ لسا ما وقفت</i>
+                                    @elseif($st['needsStop'] && $st['line']['new'])<i class="new">⚑ {{ $st['line']['new'] }} بعد ما وقفت</i>
+                                    @elseif($st['needsStop'])<i class="new">⚑ {{ $st['line']['gone'] }} انحذفت بعد ما وقفت</i>
+                                    @else<i class="at">⚑ وقفت{{ $st['line']['date'] ? ' '.$dm($st['line']['date']) : '' }}</i>@endif
+                                    @if(! $st['match'])<i class="new">✓ لسا ما طابقت</i>
+                                    @elseif($st['needsMatch'])<i class="new">✓ {{ $st['since'] }} من آخر مطابقة</i>
+                                    @else<i class="ok">✓ طابقت {{ \App\Support\DrawerCheckpoint::at($st['match'])->format('j/n') }}</i>@endif
                                 </span>
                             @endif
                         </a>

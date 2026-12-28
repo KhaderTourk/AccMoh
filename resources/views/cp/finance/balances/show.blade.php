@@ -39,7 +39,6 @@
                 <button type="button" data-settle="{{ $method->id }}" data-code="{{ $cur->code }}" data-name="{{ $method->name }}">تسوية رصيد</button>
             </div>
         </div>
-        <button type="button" class="rc-btn" id="rcOpen">✓ طابق ال{{ \App\Support\DrawerPlaces::curName($cur->code, $cur->name) }}</button>
         @include('cp.partials.transfer-wizard', ['wizard' => $wizard, 'wizardFrom' => ['id' => $method->id, 'name' => $method->name]])
     </div>
 
@@ -66,9 +65,37 @@
         $todayStr = now(\App\Support\DrawerCheckpoint::TZ)->toDateString();
         $future = fn ($e) => $e->occurred_on->toDateString() > $todayStr;
     @endphp
-    <div class="rc-now">
-        <div><b>⚑ {{ $line ? 'وقفت' : 'لسا ما وقفت' }}</b> <span>@if($line){{ $line['date'] ? 'عند حركة '.\Illuminate\Support\Carbon::parse($line['date'])->format('j/n').' · ' : '' }}{{ $line['new'] ? $line['new'].' جديدة بعدها' : 'ما في جديد بعدها' }}{{ $line['gone'] ? ' · '.$line['gone'].' انحذفت' : '' }}@else اختار «وقفت هون» من ⋯ جنب الحركة@endif</span></div>
-        <div>@if($match)<b class="ok">✓ طابقت</b> <span>{{ \App\Support\DrawerCheckpoint::at($match)->format('j/n/Y') }} · <bdi dir="ltr">{{ $rcSym($match['bal']) }}</bdi></span>@else<b>لسا ما طابقت</b>@endif</div>
+    {{-- تنبيه بيضل وردي لحد ما توقف وتطابق، وبيرجع مع أول حركة جديدة أو معدّلة أو محذوفة (صورة drawer-alerts v1، معتمدة 28/12/2026). --}}
+    @php
+        $have = (float) collect($cards)->firstWhere('currency.id', $cur->id)['amount'];
+        $delta = $match ? round($have - $match['bal'], 2) : 0;
+        $moves = fn (int $n) => $n === 1 ? 'حركة وحدة' : ($n === 2 ? 'حركتين' : ($n <= 10 ? $n.' حركات' : $n.' حركة'));
+    @endphp
+    <div class="rc-al {{ $status['needsStop'] || $status['needsMatch'] ? 'due' : '' }}">
+        <div class="rc-alr {{ $status['needsStop'] ? 'due' : ($line ? 'ok' : '') }}">
+            <div>
+                @if(! $line)
+                    <b>⚑ لسا ما وقفت</b><small>{{ $status['needsStop'] ? 'اضغط «وقفت عند آخر حركة»، أو اختار غيرها من ⋯' : 'ما في إشي بدها وقفة هلأ' }}</small>
+                @else
+                    <b>⚑ {{ ! $status['needsStop'] ? ($line['new'] ? 'وقفت' : 'وقفت عند آخر حركة') : ($line['new'] ? $line['new'].' جديدة بعد ما وقفت' : $line['gone'].' انحذفت بعد ما وقفت') }}</b>
+                    <small>{{ $line['date'] ? 'وقفت عند حركة '.\Illuminate\Support\Carbon::parse($line['date'])->format('j/n/Y') : 'الحركة اللي وقفت عندها انحذفت' }}{{ $status['needsStop'] && $line['new'] && $line['gone'] ? ' · '.$line['gone'].' انحذفت' : '' }}{{ $status['needsStop'] ? '' : ($line['new'] ? ' · وطابقت بعدها' : ' · ما في جديد بعدها') }}</small>
+                @endif
+            </div>
+            @if($status['needsStop'])
+                <form method="post" action="{{ route('cp.balances.stop', ['method' => $method->id]) }}">@csrf<input type="hidden" name="entry_id" value="{{ $status['lastId'] }}"><button type="submit" class="rc-albtn pk">وقفت عند آخر حركة</button></form>
+            @endif
+        </div>
+        <div class="rc-alr {{ $status['needsMatch'] ? 'due' : ($match ? 'ok' : '') }}">
+            <div>
+                @if(! $match)
+                    <b>✓ لسا ما طابقت</b><small>قارن الموجود معك مع رصيد النظام</small>
+                @else
+                    <b>✓ {{ $status['needsMatch'] ? $moves($status['since']).' من آخر مطابقة' : 'مطابق' }}</b>
+                    <small>آخر مطابقة {{ \App\Support\DrawerCheckpoint::at($match)->format('j/n/Y') }} · <bdi dir="ltr" class="bl-money">{{ $rcSym($match['bal']) }}@if($status['needsMatch']) {{ $delta < 0 ? '−' : '+' }} {{ number_format(abs($delta), 2) }} = {{ $rcSym($have) }}@endif</bdi></small>
+                @endif
+            </div>
+            <button type="button" class="rc-albtn {{ $status['needsMatch'] ? 'nv' : '' }}" id="rcOpen">طابق ال{{ $curName }}</button>
+        </div>
     </div>
 
     <section class="bl-sec">
@@ -236,7 +263,7 @@
 </div>
 
 @include('cp.partials.settle-sheet')
-@include('cp.partials.reconcile-sheet', ['method' => $method, 'cards' => collect($cards)->where('currency.id', $cur->id), 'sinceMatch' => $sinceMatch])
+@include('cp.partials.reconcile-sheet', ['method' => $method, 'cards' => collect($cards)->where('currency.id', $cur->id), 'sinceMatch' => $status['since']])
 
 @include('cp.partials.period-filter-go', ['base' => $q(['from' => null, 'to' => null])])
 <script>

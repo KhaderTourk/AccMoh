@@ -18,6 +18,7 @@ use App\Services\Finance\FinancialLedgerService;
 use App\Support\DateRange;
 use App\Support\DrawerCheckpoint;
 use App\Support\DrawerPlaces;
+use App\Support\DrawerStatus;
 use App\Support\MovementHistory;
 use App\Support\Money;
 use App\Support\Rates;
@@ -49,8 +50,8 @@ class BalanceController extends Controller
         $rates = Rates::today();
         $cards = [];
         $total = 0.0;
-        $light = LedgerEntry::query()->select(['id', 'payment_method_id', 'currency_id', 'occurred_on', 'amount', 'related_type', 'related_id', 'reverses_entry_id'])->toBase()->get()
-            ->groupBy(fn ($e) => $e->payment_method_id.'.'.$e->currency_id);
+        $light = DrawerStatus::entries();
+        $pending = 0;
         $history = MovementHistory::load();
         foreach ($snapshot['methods'] as $method) {
             $byCurrency = [];
@@ -71,13 +72,9 @@ class BalanceController extends Controller
             $total += $ils;
             // كل عملة زي صندوق لحاله (28/12/2026): وين وقفت، كم جديدة بعدها، ومتى آخر مطابقة.
             foreach ($byCurrency as $k => $bc) {
-                $rows = $light->get($method->id.'.'.$bc['id'], collect());
-                $cp = DrawerCheckpoint::get($method->id, $bc['code']);
-                $byCurrency[$k] += [
-                    'used' => $rows->isNotEmpty(),
-                    'line' => DrawerCheckpoint::line($history->split($rows), DrawerCheckpoint::stop($method->id, $bc['code'])),
-                    'match' => $cp && $rows->isNotEmpty() ? DrawerCheckpoint::at($cp) : null,
-                ];
+                $status = DrawerStatus::of($light->get($method->id.'.'.$bc['id'], collect()), $method->id, $bc['code'], $history);
+                $pending += $status['needsMatch'] || $status['needsStop'] ? 1 : 0;
+                $byCurrency[$k] += ['status' => $status];
             }
             $cards[] = ['method' => $method, 'ils' => round($ils, 2), 'currencies' => $byCurrency, 'byFund' => $byFund];
         }
@@ -90,6 +87,7 @@ class BalanceController extends Controller
             'tabFunds' => $funds,
             'cards' => $cards,
             'total' => round($total, 2),
+            'drawersPending' => $pending,
             'rates' => $rates,
             'currencies' => $snapshot['currencies'],
             'wizard' => $wizard,
@@ -156,15 +154,11 @@ class BalanceController extends Controller
             ->orderBy('occurred_on')->orderBy('id')  // بنفس اليوم حسب ترتيب الإضافة (10/12/2026)
             ->get();
 
-        $match = DrawerCheckpoint::get($method->id, $cur->code);
         // الحركة المعدّلة سطر واحد بآخر نسخة، والمحذوفة مخفية (28/12/2026). الرصيد ما بيتغيّر لأن المخفي مجموعه صفر.
         $history = MovementHistory::load();
-        $split = $history->split($entries);
-        $line = DrawerCheckpoint::line($split, DrawerCheckpoint::stop($method->id, $cur->code));
+        $status = DrawerStatus::of($entries, $method->id, $cur->code, $history);
+        ['split' => $split, 'line' => $line, 'match' => $match, 'goneSince' => $goneSince] = $status;
         $entries = $split['live'];
-        // بعد آخر مطابقة: اللي انضاف أو انعدّل، واللي كان محسوب وانحذف (إلغاؤه بيغيّر الرصيد).
-        $goneSince = $match ? $split['gone']->filter(fn ($g) => $g->entry->id <= $match['entry_id'] && $g->reversal->id > $match['entry_id'])->values() : collect();
-        $sinceMatch = $match ? $entries->where('id', '>', $match['entry_id'])->count() + $goneSince->count() : 0;
         // «راجع الحركات» من نافذة المطابقة: بس هدول، حسب وقت الإدخال.
         $review = $request->boolean('new') && $match;
 
@@ -227,7 +221,7 @@ class BalanceController extends Controller
             'to' => $to,
             'wizard' => $wizard,
             'match' => $match,
-            'sinceMatch' => $sinceMatch,
+            'status' => $status,
             'review' => $review,
             'line' => $line,
             'versions' => $history->versions(collect($rows)->pluck('entry')),

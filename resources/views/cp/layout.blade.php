@@ -119,10 +119,13 @@
                 $bsExtra[] = ['ledger', 'سجل الحركات', route('cp.ledger.index'), $bsOn('cp.ledger.*')];
                 $bsExtra[] = ['reports', 'التقارير', route('cp.reports.index'), $bsOn('cp.reports.*')];
             }
-            $bsLink = function (string $url, string $icon, string $label, string $on) {
+            // كم عملة بالأدراج لسا بدها «وقفت هون» أو مطابقة (28/12/2026): بيبيّن من كل الشاشات.
+            $bsDue = cpCan('finance') ? ($drawersPending ?? \App\Support\DrawerStatus::pending()) : 0;
+            $bsLink = function (string $url, string $icon, string $label, string $on, int $due = 0) {
                 return '<a href="'.e($url).'" class="bs-link '.$on.'" data-tip="'.e($label).'">'
                     .view('cp.partials.bs-icon', ['name' => $icon])->render()
-                    .'<span class="bs-lbl">'.e($label).'</span></a>';
+                    .'<span class="bs-lbl">'.e($label).'</span>'
+                    .($due ? '<b class="bs-due" title="بدها وقفت هون أو مطابقة">'.$due.'</b>' : '').'</a>';
             };
         @endphp
         {{-- القائمة الجانبية (معتمدة 15/11/2026): بطول الشاشة، وكرت الحساب ثابت بآخرها.
@@ -141,7 +144,7 @@
             {!! $bsLink(route('cp.dashboard'), 'home', 'الرئيسية', $bsOn('cp.dashboard')) !!}
             @if(cpCan('finance'))
             <div class="bs-sec">الحسابات</div>
-            {!! $bsLink(route('cp.balances.index'), 'drawers', 'الأدراج والأرصدة', $bsOn('cp.balances.*')) !!}
+            {!! $bsLink(route('cp.balances.index'), 'drawers', 'الأدراج والأرصدة', $bsOn('cp.balances.*'), $bsDue) !!}
             {!! $bsLink(route('cp.transfers.index'), 'transfer', 'التحويلات', $bsOn('cp.transfers.*')) !!}
             {!! $bsLink(route('cp.ledger.index'), 'ledger', 'سجل الحركات', $bsOn('cp.ledger.*')) !!}
             {!! $bsLink(route('cp.reports.index'), 'reports', 'التقارير', $bsOn('cp.reports.*')) !!}
@@ -212,7 +215,7 @@
     <nav class="bs-tabbar" aria-label="التنقل">
         <a href="{{ route('cp.dashboard') }}" class="{{ $bsOn('cp.dashboard') }}">@include('cp.partials.bs-icon', ['name' => 'home', 'size' => 23])الرئيسية</a>
         @if(cpCan('finance'))
-        <a href="{{ route('cp.balances.index') }}" class="{{ $bsOn('cp.balances.*') }}">@include('cp.partials.bs-icon', ['name' => 'drawers', 'size' => 23])الأدراج</a>
+        <a href="{{ route('cp.balances.index') }}" class="{{ $bsOn('cp.balances.*') }}">@include('cp.partials.bs-icon', ['name' => 'drawers', 'size' => 23])الأدراج@if($bsDue)<b class="bs-due">{{ $bsDue }}</b>@endif</a>
         @endif
         @if($bsBiz)
         <a href="{{ route('cp.clients.index') }}" data-work-tab class="{{ $bsOn('cp.clients.*', 'cp.client-services.*', 'cp.workers.*', 'cp.suppliers.*') }}">@include('cp.partials.bs-icon', ['name' => 'work', 'size' => 23])الشغل</a>

@@ -76,7 +76,7 @@ class DrawerReconcileTest extends TestCase
         $this->assertNull(DrawerCheckpoint::get($cash->id, 'JOD')); // فاضي، ما تغيّر
 
         $this->actingAs($this->user)->get(route('cp.balances.show', ['method' => $cash->id]))->assertOk()
-            ->assertSee('✓ طابقت')->assertSee('₪ 300.00');
+            ->assertSee('✓ مطابق')->assertSee('₪ 300.00');
 
         // دفعة بتاريخ قديم بعد المطابقة ← فوق الخط مع «تاريخها»، والمعادلة
         $this->actingAs($this->user)->post(route('cp.payments.store', ['direction' => 'incoming']), [
@@ -88,7 +88,7 @@ class DrawerReconcileTest extends TestCase
         [$old, $new] = LedgerEntry::query()->orderBy('id')->pluck('id')->all();
         $this->actingAs($this->user)->get(route('cp.balances.show', ['method' => $cash->id, 'cur' => 'ILS', 'new' => 1]))->assertOk()
             ->assertSee('انضافت أو انعدّلت بعد آخر مطابقة')->assertSee('data-stop="'.$new.'"', false)->assertDontSee('data-stop="'.$old.'"', false);
-        $this->actingAs($this->user)->get(route('cp.balances.index'))->assertOk()->assertSee('✓ طابقت');
+        $this->actingAs($this->user)->get(route('cp.balances.index'))->assertOk()->assertSee('✓ 1 من آخر مطابقة');
 
         // صفحة الزبون فيها التنبيه وتاريخ المطابقة
         $this->actingAs($this->user)->get(route('cp.clients.show', $client))->assertOk()->assertSee('rgSheet')->assertSee('دفعة بتاريخ قديم');
