@@ -185,7 +185,7 @@
         @csrf
         <h2 id="adInvT">فاتورة ميتا</h2>
         <div class="cs-two">
-            <div class="cl-field"><label for="adInvDate">تاريخ الفاتورة</label><input id="adInvDate" type="date" name="invoice_date" value="{{ now()->toDateString() }}" required></div>
+            <div class="cl-field"><label for="adInvDate">تاريخ الفاتورة</label>@include('cp.partials.date-field', ['name' => 'invoice_date', 'id' => 'adInvDate', 'value' => now()->toDateString(), 'required' => true, 'label' => 'تاريخ الفاتورة'])</div>
             <div class="cl-field"><label for="adInvAmt">المبلغ</label><input id="adInvAmt" name="amount_usd" inputmode="decimal" dir="ltr" required placeholder="0.00"><small class="cs-hint">بالدولار</small></div>
         </div>
         <div class="cl-field"><label for="adInvRef">رقم الفاتورة على ميتا</label><input id="adInvRef" name="meta_ref" dir="ltr" required></div>

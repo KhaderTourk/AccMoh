@@ -17,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             \App\Http\Middleware\NormalizeDisplayDates::class,
             \App\Http\Middleware\KeepListQueryOnRedirect::class,
+            \App\Http\Middleware\NoStoreCpPages::class,
         ]);
         $middleware->api(append: [
             \App\Http\Middleware\NormalizeDisplayDates::class,

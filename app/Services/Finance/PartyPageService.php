@@ -40,6 +40,7 @@ class PartyPageService
                     'title' => (string) $c->title,
                     'icon' => $isWorker ? 'badge' : 'local_shipping',
                     'edit' => route('cp.vendor-charges.edit', $c),
+                    'ef' => \App\Support\EditForm::of($c),
                     'delete' => route('cp.vendor-charges.destroy', $c),
                     'fx' => $this->fx($c),
                 ]);
@@ -63,6 +64,7 @@ class PartyPageService
                 'title' => ($isPerson ? ($out ? 'مدين · ' : 'دائن · ') : 'دفعة · ').$method,
                 'icon' => $isPerson && ! $out ? 'south_west' : 'payments',
                 'edit' => route('cp.payments.edit', $p),
+                    'ef' => \App\Support\EditForm::of($p),
                 'delete' => route('cp.payments.destroy', $p),
                 'fx' => $this->fx($p),
             ]);
@@ -76,6 +78,7 @@ class PartyPageService
                 'title' => $discount ? 'خصم' : 'بضاعة أخدها منا'.($g->title ? ' · '.$g->title : ''),
                 'icon' => $discount ? 'percent' : 'inventory_2',
                 'edit' => route('cp.client-goods-takes.edit', $g),
+                    'ef' => \App\Support\EditForm::of($g),
                 'delete' => route('cp.client-goods-takes.destroy', $g),
                 'fx' => $this->fx($g),
             ]);
@@ -84,12 +87,31 @@ class PartyPageService
         foreach ($party->balanceMemos()->with('currency')->get() as $m) {
             $owed = $m->owedToUsDelta();
             $transfer = $m->reason === BalanceMemoReason::AccountTransfer;
+            if ($m->reason === BalanceMemoReason::NoDrawer) {
+                // «مدين/دائن · بدون درج»: البيان هو العنوان، والحركة بمجموعة زرها (قرار 1/12/2026)
+                $delta = $isPerson ? $owed : Money::neg($owed);
+                $debit = (float) $owed > 0;
+                $rows->push($this->row('memo', $m, $m->memo_date, $m->amount, $m->currency, '', $delta) + [
+                    'group' => $isPerson ? ($debit ? 'g1' : 'g2') : 'other',
+                    'kind' => ($debit ? 'مدين · عليه' : 'دائن · إله').' · بدون درج',
+                    'title' => (string) $m->notes,
+                    'tag' => 'بدون درج',
+                    'icon' => 'sync_alt',
+                    'edit' => route('cp.balance-memos.edit', $m),
+                    'ef' => \App\Support\EditForm::of($m),
+                    'delete' => route('cp.balance-memos.destroy', $m),
+                    'fx' => null,
+                ]);
+
+                continue;
+            }
             $rows->push($this->row('memo', $m, $m->memo_date, $m->amount, $m->currency, $m->notes, $isPerson ? $owed : Money::neg($owed)) + [
                 'group' => 'other',
                 'kind' => $transfer ? 'تحويل رصيد' : 'رصيد سابق',
                 'title' => $m->statementTitle(),
                 'icon' => $transfer ? 'swap_horiz' : 'history',
                 'edit' => route('cp.balance-memos.edit', $m),
+                    'ef' => \App\Support\EditForm::of($m),
                 'delete' => route('cp.balance-memos.destroy', $m),
                 'fx' => null,
             ]);

@@ -85,6 +85,11 @@ class CashPaymentController extends Controller
     public function edit(CashPayment $payment)
     {
         abort_if($payment->is_reversed, 404);
+        // التعديل = نفس نافذة الإضافة بالبروفايل (قرار 10/12/2026): الصفحة القديمة بتحوّل للنافذة.
+        $to = $this->afterSave($payment);
+        if ($payment->party) {
+            return redirect($to.'?edit=payment-'.$payment->id);
+        }
 
         return view('cp.finance.payments.form', [
             'payment' => $payment,

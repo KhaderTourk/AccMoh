@@ -24,7 +24,7 @@
     $posCls = $posW === 'عليه' ? 'dr' : 'cr';
     $negCls = $posCls === 'dr' ? 'cr' : 'dr';
     // كشف الموظف (المرحلة 4، 15/11/2026): «مدين» = الدفعات أول، و«دائن» = المستحقات.
-    $isWorker = ($profile['kind'] ?? '') === 'worker';
+    $isWorker = in_array($profile['kind'] ?? '', ['worker', 'supplier'], true); // المورد زي الموظف: المستحق دائن والدفعة مدين (10/12/2026)
     $word = fn ($v) => abs($v) < 0.005 ? '' : ' ('.($v > 0 ? $posW : $negW).')';
     $tone = fn ($v) => abs($v) < 0.005 ? '' : (($v > 0) === ($posCls === 'dr') ? 'is-due' : 'is-cr');
     $logo = public_path('assets/icons/brand-logo.png');

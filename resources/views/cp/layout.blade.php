@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html class="cp-admin" dir="rtl" lang="ar">
+<html class="cp-admin{{ request()->boolean('embed') ? ' cp-embed' : '' }}" dir="rtl" lang="ar">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -38,6 +38,8 @@
         <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block" rel="stylesheet">
     </noscript>
     <script src="https://cdn.tailwindcss.com"></script>
+    {{-- تقويم براند الموحّد لكل خانات التاريخ (قرار 10/12/2026) --}}
+    <script src="{{ asset('assets/js/cp-date.js') }}?v={{ @filemtime(public_path('assets/js/cp-date.js')) ?: time() }}"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
     <script>
         tailwind.config = {
@@ -87,6 +89,10 @@
             });
             window.addEventListener('pagehide', function () { set(H, String(Date.now())); });
             window.addEventListener('pageshow', function (e) {
+                // رجوع بالمتصفح لصفحة محفوظة: نجيبها من جديد عشان آخر تعديل يبيّن بدون ريفريش (10/12/2026)
+                if (e.persisted && navigator.onLine !== false && !window.__cpReloaded) {
+                    window.__cpReloaded = true; location.reload(); return;
+                }
                 if (!e.persisted) return;
                 apply(get(K) === '1' && recent());
             });
@@ -113,10 +119,13 @@
                 $bsExtra[] = ['ledger', 'سجل الحركات', route('cp.ledger.index'), $bsOn('cp.ledger.*')];
                 $bsExtra[] = ['reports', 'التقارير', route('cp.reports.index'), $bsOn('cp.reports.*')];
             }
-            $bsLink = function (string $url, string $icon, string $label, string $on) {
+            // كم عملة بالأدراج لسا بدها «وقفت هون» أو مطابقة (28/12/2026): بيبيّن من كل الشاشات.
+            $bsDue = cpCan('finance') ? ($drawersPending ?? \App\Support\DrawerStatus::pending()) : 0;
+            $bsLink = function (string $url, string $icon, string $label, string $on, int $due = 0) {
                 return '<a href="'.e($url).'" class="bs-link '.$on.'" data-tip="'.e($label).'">'
                     .view('cp.partials.bs-icon', ['name' => $icon])->render()
-                    .'<span class="bs-lbl">'.e($label).'</span></a>';
+                    .'<span class="bs-lbl">'.e($label).'</span>'
+                    .($due ? '<b class="bs-due" title="بدها وقفت هون أو مطابقة">'.$due.'</b>' : '').'</a>';
             };
         @endphp
         {{-- القائمة الجانبية (معتمدة 15/11/2026): بطول الشاشة، وكرت الحساب ثابت بآخرها.
@@ -135,7 +144,7 @@
             {!! $bsLink(route('cp.dashboard'), 'home', 'الرئيسية', $bsOn('cp.dashboard')) !!}
             @if(cpCan('finance'))
             <div class="bs-sec">الحسابات</div>
-            {!! $bsLink(route('cp.balances.index'), 'drawers', 'الأدراج والأرصدة', $bsOn('cp.balances.*')) !!}
+            {!! $bsLink(route('cp.balances.index'), 'drawers', 'الأدراج والأرصدة', $bsOn('cp.balances.*'), $bsDue) !!}
             {!! $bsLink(route('cp.transfers.index'), 'transfer', 'التحويلات', $bsOn('cp.transfers.*')) !!}
             {!! $bsLink(route('cp.ledger.index'), 'ledger', 'سجل الحركات', $bsOn('cp.ledger.*')) !!}
             {!! $bsLink(route('cp.reports.index'), 'reports', 'التقارير', $bsOn('cp.reports.*')) !!}
@@ -206,7 +215,7 @@
     <nav class="bs-tabbar" aria-label="التنقل">
         <a href="{{ route('cp.dashboard') }}" class="{{ $bsOn('cp.dashboard') }}">@include('cp.partials.bs-icon', ['name' => 'home', 'size' => 23])الرئيسية</a>
         @if(cpCan('finance'))
-        <a href="{{ route('cp.balances.index') }}" class="{{ $bsOn('cp.balances.*') }}">@include('cp.partials.bs-icon', ['name' => 'drawers', 'size' => 23])الأدراج</a>
+        <a href="{{ route('cp.balances.index') }}" class="{{ $bsOn('cp.balances.*') }}">@include('cp.partials.bs-icon', ['name' => 'drawers', 'size' => 23])الأدراج@if($bsDue)<b class="bs-due">{{ $bsDue }}</b>@endif</a>
         @endif
         @if($bsBiz)
         <a href="{{ route('cp.clients.index') }}" data-work-tab class="{{ $bsOn('cp.clients.*', 'cp.client-services.*', 'cp.workers.*', 'cp.suppliers.*') }}">@include('cp.partials.bs-icon', ['name' => 'work', 'size' => 23])الشغل</a>
@@ -556,6 +565,7 @@
     </script>
     <script src="{{ asset('assets/js/cp-ui.js') }}?v={{ @filemtime(public_path('assets/js/cp-ui.js')) ?: time() }}"></script>
     <script src="{{ asset('assets/js/cp-select.js') }}?v={{ @filemtime(public_path('assets/js/cp-select.js')) ?: time() }}"></script>
+    <script src="{{ asset('assets/js/cp-inplace.js') }}?v={{ @filemtime(public_path('assets/js/cp-inplace.js')) ?: time() }}"></script>
     <script src="{{ asset('assets/js/cp-soft.js') }}?v={{ @filemtime(public_path('assets/js/cp-soft.js')) ?: time() }}"></script>
     <script src="{{ asset('assets/js/cp-table-sort.js') }}?v={{ @filemtime(public_path('assets/js/cp-table-sort.js')) ?: time() }}"></script>
     @stack('scripts')

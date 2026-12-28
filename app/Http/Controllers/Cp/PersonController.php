@@ -15,31 +15,28 @@ use Illuminate\Http\Request;
 
 class PersonController extends Controller
 {
+    /**
+     * شاشة الأشخاص على قالب الزبائن والموظفين (1/12/2026): كرتين «إلي» و«علي»، تابات بـ«الكل» افتراضي،
+     * «متابعة» بالاتجاهين، وعمود «آخر حركة». الرصيد الموجب = عليه (وردي)، السالب = إله عندي (أخضر).
+     */
     public function index(Request $request)
     {
-        $currencies = Currency::query()->active()->get();
-        $pages = app(\App\Services\Finance\PartyPageService::class);
-        $rows = Person::query()->orderBy('name')->get()->map(function (Person $p) use ($currencies, $pages) {
-            $balances = [];
-            foreach ($currencies as $currency) {
-                $v = $p->netAmount($currency->id);
-                if (! Money::isZero($v)) {
-                    $balances[] = ['code' => $currency->code, 'amount' => (float) $v, 'label' => $currency->format(Money::abs($v))];
-                }
-            }
+        $pages = app(PartyPageService::class);
+        $ils = Currency::byCode('ILS');
+        $today = \Carbon\CarbonImmutable::today();
+        $people = Person::query()->orderBy('name')->get()->map(function (Person $p) use ($pages, $ils, $today) {
+            $moves = $pages->movements($p);
+            $last = \App\Support\PartyActivity::fromMovements($moves)['last_move'];
 
             return [
                 'id' => $p->id,
                 'name' => $p->name,
-                'sub' => (string) $p->relationship,
+                'rel' => (string) $p->relationship,
                 'phone' => (string) $p->phone,
                 'notes' => (string) $p->notes,
                 'archived' => ! $p->is_active,
-                'balances' => $balances,
-                'pinned' => (bool) $p->is_pinned,
-                'pin' => route('cp.pin.toggle', ['kind' => 'person', 'id' => $p->id]),
-                ...\App\Support\PartyActivity::fromMovements($pages->movements($p)),
-                'fields' => ['detail' => (string) $p->relationship],
+                'ils' => round((float) $moves->where('currency', $ils->code)->sum('delta'), 2),
+                'mvDays' => $last ? (int) \Carbon\CarbonImmutable::parse($last)->diffInDays($today) : null,
                 'show' => route('cp.persons.show', $p),
                 'pdf' => route('cp.persons.export-pdf', $p),
                 'update' => route('cp.persons.update', $p),
@@ -48,12 +45,44 @@ class PersonController extends Controller
             ];
         })->values();
 
-        return view('cp.finance.parties.index', [
-            'party' => self::profile(),
-            'rows' => $rows,
+        return view('cp.finance.persons.list', [
+            'people' => $people,
+            'head' => self::head($people),
             'flash' => (int) $request->query('flash'),
-            'storeUrl' => route('cp.persons.store'),
         ]);
+    }
+
+    /**
+     * كرتين الرأس: «إلي» (اللي عليهم) و«علي» (اللي إلهم عندي). كل كرت: المجموع، آخر حركة أكثر من 30 يوم،
+     * أكثر من 2000 ₪، وأكبر رصيد. الرصيد لحد 10 ₪ مسدّد (قرار 9/11/2026).
+     *
+     * @param  \Illuminate\Support\Collection<int, array<string, mixed>>  $people
+     * @return array<string, array<string, mixed>>
+     */
+    public static function head($people): array
+    {
+        $small = 10;
+        $live = $people->where('archived', false);
+        $card = function ($list) {
+            $abs = fn ($r) => abs($r['ils']);
+            $late = $list->filter(fn ($r) => $r['mvDays'] !== null && $r['mvDays'] > 30);
+            $big = $list->filter(fn ($r) => abs($r['ils']) > 2000);
+            $top = $list->sortByDesc($abs)->first();
+            $one = fn ($l) => $l->count() === 1 ? ['name' => $l->first()['name'], 'show' => $l->first()['show']] : null;
+
+            return [
+                'total' => round($list->sum($abs), 2),
+                'count' => $list->count(),
+                'late' => round($late->sum($abs), 2), 'lateCount' => $late->count(), 'lateOne' => $one($late),
+                'big' => round($big->sum($abs), 2), 'bigCount' => $big->count(), 'bigOne' => $one($big),
+                'top' => $top ? ['amount' => abs($top['ils']), 'name' => $top['name'], 'show' => $top['show']] : null,
+            ];
+        };
+
+        return [
+            'owe' => $card($live->filter(fn ($r) => $r['ils'] > $small)),
+            'due' => $card($live->filter(fn ($r) => $r['ils'] < -$small)),
+        ];
     }
 
     public function create()
@@ -88,6 +117,9 @@ class PersonController extends Controller
                 'salary' => null,
                 'partyKey' => 'person:'.$person->id,
                 'targets' => $pages->transferTargets($person),
+                'ilsId' => Currency::byCode('ILS')->id,
+                'rates' => Currency::query()->active()->get(['id', 'code'])
+                    ->mapWithKeys(fn ($c) => [$c->id => \App\Support\Rates::today()[$c->code] ?? null])->filter(),
             ],
             'urls' => [
                 'give' => route('cp.payments.store', ['outgoing']),
@@ -97,7 +129,7 @@ class PersonController extends Controller
                 'transfer' => route('cp.balance-memos.transfer.store'),
                 'pdf' => route('cp.persons.export-pdf', $person),
                 'index' => route('cp.persons.index'),
-                'edit' => route('cp.persons.edit', $person),
+                'edit' => route('cp.persons.index', ['edit' => $person->id, 'back' => 'show']),
                 'archive' => $person->is_active ? route('cp.persons.destroy', $person) : route('cp.persons.restore', $person),
             ],
         ]);
@@ -127,6 +159,9 @@ class PersonController extends Controller
 
         if ($request->input('return') === 'list') {
             return redirect()->route('cp.persons.index', ['flash' => $person->id])->with('success', 'انحفظ التعديل.');
+        }
+        if ($request->input('return') === 'show') {
+            return redirect()->route('cp.persons.show', $person)->with('success', 'انحفظ التعديل.');
         }
 
         return redirect()->route('cp.persons.show', $person)->with('success', 'تم التحديث.');

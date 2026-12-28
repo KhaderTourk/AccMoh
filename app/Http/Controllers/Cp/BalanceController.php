@@ -16,10 +16,14 @@ use App\Services\Finance\AdjustmentService;
 use App\Services\Finance\BalanceService;
 use App\Services\Finance\FinancialLedgerService;
 use App\Support\DateRange;
+use App\Support\DrawerCheckpoint;
 use App\Support\DrawerPlaces;
+use App\Support\DrawerStatus;
+use App\Support\MovementHistory;
 use App\Support\Money;
 use App\Support\Rates;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -46,6 +50,9 @@ class BalanceController extends Controller
         $rates = Rates::today();
         $cards = [];
         $total = 0.0;
+        $light = DrawerStatus::entries();
+        $pending = 0;
+        $history = MovementHistory::load();
         foreach ($snapshot['methods'] as $method) {
             $byCurrency = [];
             $ils = 0.0;
@@ -63,6 +70,12 @@ class BalanceController extends Controller
                 $ils += Rates::toIls($sum, $c->code);
             }
             $total += $ils;
+            // كل عملة زي صندوق لحاله (28/12/2026): وين وقفت، كم جديدة بعدها، ومتى آخر مطابقة.
+            foreach ($byCurrency as $k => $bc) {
+                $status = DrawerStatus::of($light->get($method->id.'.'.$bc['id'], collect()), $method->id, $bc['code'], $history);
+                $pending += $status['needsMatch'] || $status['needsStop'] ? 1 : 0;
+                $byCurrency[$k] += ['status' => $status];
+            }
             $cards[] = ['method' => $method, 'ils' => round($ils, 2), 'currencies' => $byCurrency, 'byFund' => $byFund];
         }
 
@@ -74,6 +87,7 @@ class BalanceController extends Controller
             'tabFunds' => $funds,
             'cards' => $cards,
             'total' => round($total, 2),
+            'drawersPending' => $pending,
             'rates' => $rates,
             'currencies' => $snapshot['currencies'],
             'wizard' => $wizard,
@@ -124,15 +138,29 @@ class BalanceController extends Controller
         [$tab, $funds] = $this->tabFunds($request, $snapshot);
         $from = DateRange::normalize((string) $request->query('from')) ?: null;
         $to = DateRange::normalize((string) $request->query('to')) ?: null;
-        $cur = $snapshot['currencies']->firstWhere('code', (string) $request->query('cur'));
+        // كل عملة بتنفتح لحالها (28/12/2026)، والدرج بيفتح على آخر عملة انفتحت فيه.
+        $cookie = 'drawer_cur_'.$method->id;
+        $cur = $snapshot['currencies']->firstWhere('code', (string) $request->query('cur'))
+            ?? $snapshot['currencies']->firstWhere('code', (string) $request->cookie($cookie))
+            ?? $snapshot['currencies']->firstWhere('code', 'ILS')
+            ?? $snapshot['currencies']->first();
+        Cookie::queue($cookie, $cur->code, 60 * 24 * 365);
 
         $entries = LedgerEntry::query()
             ->where('payment_method_id', $method->id)
             ->whereIn('fund_id', $funds->pluck('id'))
-            ->when($cur, fn ($q) => $q->where('currency_id', $cur->id))
+            ->where('currency_id', $cur->id)
             ->with(['currency', 'fund', 'related'])
-            ->orderBy('occurred_on')->orderBy('id')
+            ->orderBy('occurred_on')->orderBy('id')  // بنفس اليوم حسب ترتيب الإضافة (10/12/2026)
             ->get();
+
+        // الحركة المعدّلة سطر واحد بآخر نسخة، والمحذوفة مخفية (28/12/2026). الرصيد ما بيتغيّر لأن المخفي مجموعه صفر.
+        $history = MovementHistory::load();
+        $status = DrawerStatus::of($entries, $method->id, $cur->code, $history);
+        ['split' => $split, 'line' => $line, 'match' => $match, 'goneSince' => $goneSince] = $status;
+        $entries = $split['live'];
+        // «راجع الحركات» من نافذة المطابقة: بس هدول، حسب وقت الإدخال.
+        $review = $request->boolean('new') && $match;
 
         $running = [];
         $rows = [];
@@ -164,6 +192,19 @@ class BalanceController extends Controller
             $r['text'] = \App\Support\LedgerText::for($r['entry']);
         }
         unset($r);
+        $rows = array_reverse($rows);
+        if ($review) {
+            $rows = collect($rows)->filter(fn ($r) => $r['entry']->id > $match['entry_id'])
+                ->concat($goneSince->map(fn ($g) => ['entry' => $g->reversal, 'after' => null, 'text' => \App\Support\LedgerText::for($g->reversal)]))
+                ->sortByDesc(fn ($r) => $r['entry']->id)->values()->all();
+        }
+        $gone = $review ? [] : $split['gone']->filter(fn ($g) => (! $from || $g->entry->occurred_on->toDateString() >= $from) && (! $to || $g->entry->occurred_on->toDateString() <= $to))
+            ->sortByDesc(fn ($g) => $g->reversal->id)->map(fn ($g) => ['entry' => $g->entry, 'at' => $g->reversal->created_at, 'text' => \App\Support\LedgerText::for($g->entry),
+                'moved' => $g->moved ? $history->movedTo($g->moved) : null])->values()->all();
+        // صرف بين عملتين بنفس العملية: وسم «صرف» لأنه بيغيّر رصيد عملتين (7/12/2026).
+        $fxGroups = LedgerEntry::query()->whereIn('group_id', $entries->pluck('group_id')->filter()->unique()->values())
+            ->selectRaw('group_id, COUNT(DISTINCT currency_id) as n')->groupBy('group_id')->having('n', '>', 1)->pluck('group_id')->all();
+
         $wizard = $this->wizardData($this->methodCards($snapshot, $funds), $snapshot);
 
         return view('cp.finance.balances.show', [
@@ -172,14 +213,80 @@ class BalanceController extends Controller
             'funds' => $snapshot['funds'],
             'cards' => $cards,
             'places' => $places,
-            'rows' => array_reverse($rows),
+            'rows' => $rows,
             'opening' => $opening,
             'currencies' => $snapshot['currencies'],
             'cur' => $cur,
             'from' => $from,
             'to' => $to,
             'wizard' => $wizard,
+            'match' => $match,
+            'status' => $status,
+            'review' => $review,
+            'line' => $line,
+            'versions' => $history->versions(collect($rows)->pluck('entry')),
+            'gone' => $gone,
+            'fxGroups' => $fxGroups,
         ]);
+    }
+
+    /**
+     * «طابق الرصيد» (6/12/2026): بيقارن الموجود فعلاً بكل عملة مع النظام. إذا كله مطابق
+     * بنحفظ نقطة مطابقة على آخر قيد بالدرج. إذا في فرق ما بنحفظ، والفرق بيتصلّح بمراجعة الحركات أو بتسوية.
+     */
+    public function reconcile(Request $request, PaymentMethod $method, BalanceService $balances)
+    {
+        $currencies = Currency::query()->active()->get();
+        $data = $request->validate(['actual' => ['required', 'array'], 'actual.*' => ['nullable', 'numeric']], ['actual.*.numeric' => 'اكتب رقم.']);
+
+        // كل عملة لحال (7/12/2026): الفاضية ما بتتغيّر، المطابقة بتنحفظ، واللي فيها فرق ما بتنحفظ.
+        $saved = [];
+        $diffs = [];
+        foreach ($currencies as $c) {
+            $raw = $data['actual'][$c->code] ?? null;
+            if ($raw === null || $raw === '') {
+                continue;
+            }
+            $have = (float) $balances->drawerCash($method->id, $c->id);
+            $name = \App\Support\DrawerPlaces::curName($c->code, $c->name);
+            if (abs(round((float) $raw, 2) - $have) >= 0.005) {
+                $diffs[] = $name;
+
+                continue;
+            }
+            $last = (int) LedgerEntry::query()->where('payment_method_id', $method->id)->where('currency_id', $c->id)->max('id');
+            DrawerCheckpoint::put($method->id, $c->code, $last, $have);
+            $saved[] = $name;
+        }
+
+        if (! $saved) {
+            throw ValidationException::withMessages(['actual' => $diffs
+                ? 'في فرق بال'.implode(' وال', $diffs).'، ما انحفظت المطابقة. راجع الحركات أو سجّل تسوية.'
+                : 'اكتب الموجود بعملة وحدة على الأقل.']);
+        }
+
+        $msg = 'انحفظت مطابقة ال'.implode(' وال', $saved).' ب'.$method->name.'.';
+        if ($diffs) {
+            return back()->with('success', $msg)->with('error', 'ال'.implode(' وال', $diffs).' فيه فرق وما انحفظ.');
+        }
+
+        return back()->with('success', $msg);
+    }
+
+    /**
+     * «⚑ وقفت هون» لكل عملة بكل درج (28/12/2026): م. محمد بيختار آخر حركة وصل عندها. محفوظة لحال عن المطابقة،
+     * فما وحدة بتمسح الثانية، وعلامة عملة ما بتلمس عملة ثانية.
+     */
+    public function stop(Request $request, PaymentMethod $method)
+    {
+        $data = $request->validate(['entry_id' => ['required', 'integer']]);
+        $entry = LedgerEntry::query()->where('payment_method_id', $method->id)->with('currency')->findOrFail($data['entry_id']);
+        if ($entry->is_reversal || LedgerEntry::query()->where('reverses_entry_id', $entry->id)->exists()) {
+            return back()->with('error', 'هالحركة ملغاة، اختار حركة قائمة.');
+        }
+        DrawerCheckpoint::putStop($method->id, $entry->currency->code, $entry);
+
+        return back()->with('success', 'تمام، وقفت ال'.DrawerPlaces::curName($entry->currency->code, $entry->currency->name).' عند هالحركة.');
     }
 
     /**

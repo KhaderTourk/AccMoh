@@ -1,5 +1,6 @@
 @extends('cp.layout')
-@section('title', $transfer ? 'ترحيل بين حسابين' : ($memo->exists ? 'تعديل رصيد مرحّل' : 'رصيد مرحّل'))
+@php $noDrawer = $memo->reason === \App\Enums\BalanceMemoReason::NoDrawer; @endphp
+@section('title', $noDrawer ? 'تعديل حركة بدون درج' : ($transfer ? 'ترحيل بين حسابين' : ($memo->exists ? 'تعديل رصيد مرحّل' : 'رصيد مرحّل')))
 @section('content')
 @php
     $partyType = old('party_type', $memo->party_type);
@@ -27,7 +28,7 @@
     @csrf
     @if($memo->exists) @method('PUT') @endif
     <div>
-        <h2 class="text-xl font-bold">{{ $transfer ? 'ترحيل بين حسابين' : ($memo->exists ? 'تعديل رصيد مرحّل' : 'رصيد مرحّل') }}</h2>
+        <h2 class="text-xl font-bold">{{ $noDrawer ? 'تعديل حركة بدون درج' : ($transfer ? 'ترحيل بين حسابين' : ($memo->exists ? 'تعديل رصيد مرحّل' : 'رصيد مرحّل')) }}</h2>
         <p class="text-sm text-slate-500 mt-1">يسجّل من يدين لمن دون أن يتحرك الصندوق. الدفعة اللاحقة هي التي تغيّر النقد.</p>
     </div>
 
@@ -47,7 +48,9 @@
         </div>
     @endif
 
-    @unless($transfer)
+    @if($noDrawer)
+        <input type="hidden" name="reason" value="no_drawer">
+    @elseif(! $transfer)
         <div>
             <label class="text-sm">السبب *</label>
             <select name="reason" required class="w-full rounded-xl border px-3 py-2 dark:bg-slate-700">
@@ -57,7 +60,7 @@
             </select>
             <p class="text-xs text-slate-500 mt-1">ترحيل السنة يُستخدم عندما السنة السابقة غير مسجّلة هنا. إن كانت حركاتها موجودة، فلتر الكشف يكفي.</p>
         </div>
-    @endunless
+    @endif
 
     <div>
         <label class="text-sm">الاتجاه *</label>
@@ -90,8 +93,8 @@
     </div>
 
     <div>
-        <label class="text-sm">ملاحظات</label>
-        <textarea name="notes" rows="2" class="w-full rounded-xl border px-3 py-2 dark:bg-slate-700">{{ old('notes', $memo->notes) }}</textarea>
+        <label class="text-sm">{{ $noDrawer ? 'البيان، شو الخدمة أو المنتج؟ *' : 'ملاحظات' }}</label>
+        <textarea name="notes" rows="2" @if($noDrawer) required @endif class="w-full rounded-xl border px-3 py-2 dark:bg-slate-700">{{ old('notes', $memo->notes) }}</textarea>
     </div>
 
     <div class="flex gap-2">

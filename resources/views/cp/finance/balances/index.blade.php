@@ -54,16 +54,32 @@
                 <a class="bl-main" href="{{ route('cp.balances.show', ['method' => $card['method']->id]) }}">
                     <span class="bl-name">{{ $card['method']->name }}</span>
                     <b class="bl-money {{ $card['ils'] < 0 ? 'due' : '' }}">{{ $n($card['ils']) }}</b>
-                    <span class="bl-curs">
-                        @foreach($card['currencies'] as $c)
-                            <span class="bl-cur {{ $c['zero'] ? 'zero' : '' }}"><span>{{ $c['name'] }} {{ $c['symbol'] }}</span><b class="bl-money {{ $c['negative'] ? 'due' : '' }}" dir="ltr">{{ $c['label'] }}</b></span>
-                        @endforeach
-                    </span>
                     @if($total > 0)
                         @php $pct = max(0, min(100, round($card['ils'] / $total * 100))); @endphp
                         <span class="bl-share" title="حصته من المجموع"><span class="bl-bar"><i style="width: {{ $pct }}%"></i></span><span dir="ltr">{{ $pct }}%</span></span>
                     @endif
                 </a>
+                {{-- كل عملة زي صندوق لحاله (28/12/2026): رصيدها، ووين وقفت، ومتى طابقت. --}}
+                <div class="rc-boxes">
+                    @foreach($card['currencies'] as $c)
+                        @php $st = $c['status']; $dm = fn ($d) => \Illuminate\Support\Carbon::parse($d)->format('j/n'); @endphp
+                        <a class="rc-box {{ $c['zero'] ? 'zero' : '' }} {{ $st['needsMatch'] || $st['needsStop'] ? 'pend' : '' }}" href="{{ route('cp.balances.show', ['method' => $card['method']->id, 'cur' => $c['code']]) }}">
+                            <span class="rc-boxh"><span>{{ $c['name'] }}</span><b class="bl-money {{ $c['negative'] ? 'due' : '' }}" dir="ltr">{{ $c['symbol'] }} {{ $c['label'] }}</b></span>
+                            {{-- وردي = لسا بدها وقفة أو مطابقة (صورة drawer-alerts v1، معتمدة 28/12/2026). --}}
+                            @if($st['used'])
+                                <span class="rc-chips">
+                                    @if(! $st['line'])<i class="{{ $st['needsStop'] ? 'new' : 'none' }}">⚑ لسا ما وقفت</i>
+                                    @elseif($st['needsStop'] && $st['line']['new'])<i class="new">⚑ {{ $st['line']['new'] }} بعد ما وقفت</i>
+                                    @elseif($st['needsStop'])<i class="new">⚑ {{ $st['line']['gone'] }} انحذفت بعد ما وقفت</i>
+                                    @else<i class="at">⚑ وقفت{{ $st['line']['date'] ? ' '.$dm($st['line']['date']) : '' }}</i>@endif
+                                    @if(! $st['match'])<i class="new">✓ لسا ما طابقت</i>
+                                    @elseif($st['needsMatch'])<i class="new">✓ {{ $st['since'] }} من آخر مطابقة</i>
+                                    @else<i class="ok">✓ طابقت {{ \App\Support\DrawerCheckpoint::at($st['match'])->format('j/n') }}</i>@endif
+                                </span>
+                            @endif
+                        </a>
+                    @endforeach
+                </div>
                 <button type="button" class="cl-more" aria-label="خيارات {{ $card['method']->name }}">⋯</button>
                 <div class="cl-menu" hidden>
                     <button type="button" data-settle="{{ $card['method']->id }}" data-name="{{ $card['method']->name }}">تسوية رصيد</button>

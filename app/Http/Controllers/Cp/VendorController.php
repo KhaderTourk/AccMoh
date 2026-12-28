@@ -24,40 +24,8 @@ class VendorController extends Controller
         $prefix = $type->routePrefix();
 
         $pages = app(PartyPageService::class);
-        if ($type === VendorType::Worker) {
-            return $this->workersIndex($request, $pages);
-        }
-        $rows = Vendor::query()->ofType($type)->with('subscriptions.months:id,subscription_id,period')->orderBy('name')->get()
-            ->map(fn (Vendor $v) => [
-                'id' => $v->id,
-                'name' => $v->name,
-                'sub' => (string) ($type === VendorType::Worker ? $v->job_title : $v->work_description),
-                'phone' => (string) $v->phone,
-                'notes' => (string) $v->notes,
-                'archived' => ! $v->is_active,
-                // فلتر «الرواتب الشهرية» / «الخدمات الشهرية» (قرار 10/11/2026)
-                'monthly' => VendorSubscriptionController::plans($v),
-                // موجب = عليه (لصالحنا)، سالب = إله، زي باقي القوائم
-                'balances' => $this->balances($currencies, fn ($id) => \App\Support\Money::neg($v->outstandingAmount($id))),
-                'pinned' => (bool) $v->is_pinned,
-                'pin' => route('cp.pin.toggle', ['kind' => 'vendor', 'id' => $v->id]),
-                ...\App\Support\PartyActivity::fromMovements($pages->movements($v), true),
-                'fields' => [
-                    'detail' => (string) ($type === VendorType::Worker ? $v->job_title : $v->work_description),
-                ],
-                'show' => route("cp.{$prefix}.show", $v),
-                'pdf' => route("cp.{$prefix}.export-pdf", $v),
-                'update' => route("cp.{$prefix}.update", $v),
-                'archive' => route("cp.{$prefix}.destroy", $v),
-                'restore' => route("cp.{$prefix}.restore", $v),
-            ])->values();
-
-        return view('cp.finance.parties.index', [
-            'party' => $this->profile(),
-            'rows' => $rows,
-            'flash' => (int) $request->query('flash'),
-            'storeUrl' => route("cp.{$prefix}.store"),
-        ]);
+        // الموظفين والموردين على نفس القالب (الموردين 10/12/2026)
+        return $this->workersIndex($request, $pages, $type);
     }
 
     public function create()
@@ -108,25 +76,22 @@ class VendorController extends Controller
     public function edit(Vendor $vendor)
     {
         $this->assertType($vendor);
-
-        return view('cp.finance.vendors.form', [
-            'vendor' => $vendor,
-            'type' => $this->type(),
-        ]);
+        // التعديل بنافذة جوّا القائمة زي الزبائن والموظفين (قرار 23، 10/12/2026)
+        return redirect()->route('cp.'.$this->type()->routePrefix().'.index', ['edit' => $vendor->id, 'back' => 'show']);
     }
 
     public function update(Request $request, Vendor $vendor)
     {
         $this->assertType($vendor);
         $vendor->update($this->validated($request));
-        if ($vendor->type === VendorType::Worker && $request->boolean('subs_sent')) {
+        if ($request->boolean('subs_sent')) {
             $this->syncSalaries($request, $vendor);
         }
-        if ($vendor->type === VendorType::Worker && $request->input('return') === 'list') {
+        if ($request->input('return') === 'list') {
             // Enter بخانة المبلغ بيحفظ وبيضل بنفس النافذة (زي الزبائن، قرار 15).
             $q = ['flash' => $vendor->id] + ($request->boolean('stay') ? ['edit' => $vendor->id] + ($request->input('panel') === 'subs' ? ['panel' => 'subs'] : []) : []);
 
-            return redirect()->route('cp.workers.index', $q)->with('success', 'انحفظ التعديل.');
+            return redirect()->route('cp.'.$this->type()->routePrefix().'.index', $q)->with('success', 'انحفظ التعديل.');
         }
 
         if ($request->input('return') === 'list') {
@@ -161,16 +126,18 @@ class VendorController extends Controller
      * شاشة الموظفين على قالب الزبائن (15/11/2026، المرحلتين 1 و2 معتمدات): جدول بيترتّب من راسه، تابات، بحث بالاقتراحات،
      * «راتب شهري» من ⋯، وكرتين فوق. الرصيد الموجب = إله (أخضر)، السالب = عليه سلفة (وردي).
      */
-    protected function workersIndex(Request $request, PartyPageService $pages)
+    protected function workersIndex(Request $request, PartyPageService $pages, VendorType $type = VendorType::Worker)
     {
+        $worker = $type === VendorType::Worker;
+        $prefix = $type->routePrefix();
         $ils = Currency::byCode('ILS');
         $today = \Carbon\CarbonImmutable::today();
         $monthStart = $today->startOfMonth()->toDateString();
         $lastPeriod = $today->subMonthNoOverflow()->format('Y-m');
         \App\Models\VendorChargeType::seedDefaults();
 
-        $workers = Vendor::query()->ofType(VendorType::Worker)->with('subscriptions.months:id,subscription_id,period')->orderBy('name')->get()
-            ->map(function (Vendor $v) use ($pages, $ils, $today, $monthStart, $lastPeriod) {
+        $workers = Vendor::query()->ofType($type)->with('subscriptions.months:id,subscription_id,period')->orderBy('name')->get()
+            ->map(function (Vendor $v) use ($pages, $ils, $today, $monthStart, $lastPeriod, $worker, $prefix) {
                 $moves = $pages->movements($v);
                 $ilsMoves = $moves->where('currency', $ils->code);
                 $activity = \App\Support\PartyActivity::fromMovements($moves, true);
@@ -182,7 +149,7 @@ class VendorController extends Controller
                 return [
                     'id' => $v->id,
                     'name' => $v->name,
-                    'job' => (string) $v->job_title,
+                    'job' => (string) ($worker ? $v->job_title : $v->work_description),
                     'phone' => (string) $v->phone,
                     'notes' => (string) $v->notes,
                     'archived' => ! $v->is_active,
@@ -194,21 +161,32 @@ class VendorController extends Controller
                     'payDays' => $since ? (int) \Carbon\CarbonImmutable::parse($since)->diffInDays($today) : null,
                     'missLast' => $missLast,
                     'dueMonth' => round((float) $ilsMoves->filter(fn ($m) => $m['group'] === 'g1' && $m['date'] >= $monthStart)->sum('delta'), 2),
-                    'show' => route('cp.workers.show', $v),
-                    'pdf' => route('cp.workers.export-pdf', $v),
-                    'update' => route('cp.workers.update', $v),
-                    'archive' => route('cp.workers.destroy', $v),
-                    'restore' => route('cp.workers.restore', $v),
+                    'show' => route("cp.{$prefix}.show", $v),
+                    'pdf' => route("cp.{$prefix}.export-pdf", $v),
+                    'update' => route("cp.{$prefix}.update", $v),
+                    'archive' => route("cp.{$prefix}.destroy", $v),
+                    'restore' => route("cp.{$prefix}.restore", $v),
                 ];
             })->values();
 
         return view('cp.finance.vendors.workers', [
             'workers' => $workers,
             'head' => $this->workersHead($workers, $ils, $today),
-            'types' => \App\Models\VendorChargeType::query()->for(VendorType::Worker)->where('is_active', true)->get(['id', 'name'])
+            'types' => \App\Models\VendorChargeType::query()->for($type)->where('is_active', true)->get(['id', 'name'])
                 ->map(fn ($t) => ['id' => $t->id, 'name' => $t->name])->values(),
             'flash' => (int) $request->query('flash'),
             'lastLabel' => \App\Support\MonthlyPlan::label($lastPeriod),
+            'kind' => $worker ? 'worker' : 'supplier',
+            'prefix' => $prefix,
+            't' => $worker ? [
+                'title' => 'الموظفين', 'one' => 'موظف', 'many' => 'موظفين', 'detail' => 'job_title', 'detailL' => 'المسمّى الوظيفي',
+                'detailPh' => 'اختياري · مثلاً: مصمم جرافيك', 'search' => 'ابحث بالاسم أو المسمّى أو الهاتف', 'sub' => 'راتب شهري', 'subW' => 'راتب',
+                'subHi' => ['الراتب الأعلى أول', 'الراتب الأقل أول'], 'types' => 'مستحقات الموظفين', 'dues' => 'مستحقات انضافت',
+            ] : [
+                'title' => 'الموردين', 'one' => 'مورد', 'many' => 'موردين', 'detail' => 'work_description', 'detailL' => 'شو بيقدّم',
+                'detailPh' => 'اختياري · مثلاً: طباعة', 'search' => 'ابحث بالاسم أو شو بيقدّم أو الهاتف', 'sub' => 'اشتراك شهري', 'subW' => 'اشتراك',
+                'subHi' => ['الاشتراك الأعلى أول', 'الاشتراك الأقل أول'], 'types' => 'خدمات الموردين', 'dues' => 'مستحقات انضافت',
+            ],
         ]);
     }
 
@@ -441,7 +419,7 @@ class VendorController extends Controller
                 'memo' => route('cp.balance-memos.store'),
                 'pdf' => route("cp.{$prefix}.export-pdf", $vendor),
                 'index' => route("cp.{$prefix}.index"),
-                'edit' => $this->type() === VendorType::Worker ? route('cp.workers.index', ['edit' => $vendor->id, 'back' => 'show']) : route("cp.{$prefix}.edit", $vendor),
+                'edit' => route("cp.{$prefix}.index", ['edit' => $vendor->id, 'back' => 'show']),
                 'archive' => $vendor->is_active ? route("cp.{$prefix}.destroy", $vendor) : route("cp.{$prefix}.restore", $vendor),
             ],
         ];

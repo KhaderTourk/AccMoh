@@ -11,9 +11,10 @@
         <div class="cs-custom">
             @foreach (['csFrom' => 'من', 'csTo' => 'لغاية'] as $pid => $plabel)
                 <label class="cs-pf-row"><span>{{ $plabel }}</span>
-                    <span class="cs-date-in">
-                        <input id="{{ $pid }}" inputmode="numeric" dir="ltr" placeholder="يوم/شهر/سنة" autocomplete="off">
-                        <span class="cs-cal" title="اختار من التقويم"><span class="material-symbols-outlined">calendar_month</span><input type="date" tabindex="-1" data-for="{{ $pid }}" aria-label="تقويم {{ $plabel }}"></span>
+                    {{-- تقويم براند الموحّد (قرار 10/12/2026) بدل تقويم الجهاز --}}
+                    <span class="cp-date">
+                        <input id="{{ $pid }}" data-cp-date data-today="{{ \App\Support\DateRange::display(now()) }}" inputmode="numeric" dir="ltr" placeholder="يوم/شهر/سنة" autocomplete="off" aria-label="{{ $plabel }}">
+                        <button type="button" class="cp-date-cal" data-cp-cal aria-label="تقويم {{ $plabel }}"><span class="material-symbols-outlined">calendar_month</span></button>
                     </span>
                 </label>
             @endforeach
@@ -38,27 +39,13 @@ window.cpPeriod = window.cpPeriod || (function () {
         if (!from || from.dataset.wired) return; from.dataset.wired = '1';
         var check = function () { apply.disabled = !(iso(from) || iso(to)); };
         [from, to].forEach(function (el) { el.addEventListener('input', check); });
-        document.querySelectorAll('#csRangeMenu input[type=date][data-for]').forEach(function (p) {
-            var put = function () { if (p.value) { document.getElementById(p.dataset.for).value = label(p.value); check(); } };
-            p.addEventListener('change', put);
-            p.addEventListener('input', put);
-            // زر التقويم (12/11/2026): بيفتح تقويم الجهاز صراحة (showPicker)، لأن الضغطة على الخانة المخفية ما كانت تفتحه بكل الأجهزة.
-            p.parentElement.addEventListener('click', function (e) {
-                var cur = iso(document.getElementById(p.dataset.for));
-                if (cur) p.value = cur;
-                if (typeof p.showPicker === 'function') {
-                    try { p.showPicker(); e.preventDefault(); return; } catch (err) { /* بيكمّل للطريقة القديمة */ }
-                }
-                if (e.target !== p) { p.focus(); p.click(); }
-            });
-        });
         check();
     }
     document.addEventListener('DOMContentLoaded', wire);
     // ضغطة برا اللوحة بتسكّرها بس (ما بتفتح اللي تحتها)، وEsc بيسكّرها.
     document.addEventListener('click', function (e) {
         var m = document.getElementById('csRangeMenu');
-        if (!m || m.hidden || !e.target.closest || e.target.closest('.cs-range')) return;
+        if (!m || m.hidden || !e.target.closest || e.target.closest('.cs-range') || e.target.closest('.cp-cal')) return;
         e.preventDefault(); e.stopPropagation(); m.hidden = true;
     }, true);
     // عالكمبيوتر: لو ما في مكان تحت الزر، اللوحة بتفتح لفوق.

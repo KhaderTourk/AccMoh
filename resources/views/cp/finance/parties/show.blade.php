@@ -38,6 +38,10 @@
                 <button type="button" class="cs-btn other" data-menu="mOther"><span class="material-symbols-outlined">layers</span> أخرى</button>
                 <div class="cl-menu cs-menu" id="mOther" hidden>
                     @if($isPerson)
+                        {{-- حركة بدون درج: خدمة أو منتج بيغيّر الرصيد بس (قرار 1/12/2026) --}}
+                        <button type="button" data-o="ndDebit" class="cs-nd-debit">مدين · عليه · بدون درج</button>
+                        <button type="button" data-o="ndCredit" class="cs-nd-credit">دائن · إله · بدون درج</button>
+                        <hr>
                         <button type="button" data-o="transfer">تحويل رصيد</button>
                         <button type="button" data-o="memo">رصيد سابق</button>
                     @elseif($kind === 'worker')
@@ -55,9 +59,11 @@
                 <div class="cl-menu cs-menu" id="mParty" hidden>
                     {{-- نفس خيارات ⋯ بالقائمة (15/11/2026) --}}
                     <a href="{{ $urls['pdf'] }}" target="_blank" rel="noopener">كشف حساب</a>
-                    <a href="{{ $urls['edit'] }}">تعديل</a>
+                    <a data-cp-inplace href="{{ $urls['edit'] }}">تعديل</a>
                     @if($kind === 'worker')
-                        <a href="{{ route('cp.workers.index', ['edit' => $model->id, 'panel' => 'subs', 'back' => 'show']) }}">راتب شهري</a>
+                        <a data-cp-inplace href="{{ route('cp.workers.index', ['edit' => $model->id, 'panel' => 'subs', 'back' => 'show']) }}">راتب شهري</a>
+                    @elseif($kind === 'supplier')
+                        <a data-cp-inplace href="{{ route('cp.suppliers.index', ['edit' => $model->id, 'panel' => 'subs', 'back' => 'show']) }}">اشتراك شهري</a>
                     @endif
                     <hr>
                     @if($model->is_active)
@@ -74,13 +80,6 @@
 
     <div class="cs-balance" id="csBalance"></div>
 
-    @if($kind === 'supplier')
-        <section class="st-card cs-subs" id="csSubs" hidden>
-            <header class="st-card-h"><h2>{{ $kind === 'worker' ? 'الرواتب الشهرية' : 'الاشتراكات الشهرية' }}</h2><span class="st-count" id="csSubsN"></span>
-                <a href="{{ $urls['index'] }}" class="cs-subs-link">{{ $kind === 'worker' ? 'الرواتب الشهرية' : 'الخدمات الشهرية' }}</a></header>
-            <div id="csSubsList"></div>
-        </section>
-    @endif
 
     <div class="cs-tabs" role="tablist">
         <button type="button" class="on" data-view="list" role="tab">الحركات</button>
@@ -121,7 +120,6 @@
 <form method="post" id="csDelForm" hidden>@csrf<input type="hidden" name="_method" value="DELETE"></form>
 <form method="post" id="csArchForm" action="{{ $urls['archive'] }}" hidden>@csrf @if($model->is_active)<input type="hidden" name="_method" value="DELETE">@endif</form>
 
-@unless($isPerson)@include('cp.partials.monthly-stop')@endunless
 <script type="application/json" id="csData">{!! json_encode([
     'party' => $party,
     'subscriptions' => $subscriptions ?? [],
@@ -132,12 +130,16 @@
     'urls' => $urls,
     'today' => now()->toDateString(),
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) !!}</script>
-@if($kind === 'worker')<script src="{{ asset('assets/js/cp-date.js') }}?v={{ @filemtime(public_path('assets/js/cp-date.js')) }}"></script>@endif
 <script>
 (function () {
     const D = JSON.parse(document.getElementById('csData').textContent);
     const P = D.party, L = D.lookups, M = D.movements;
     const PERSON = P.kind === 'person', WORKER = P.kind === 'worker';
+    // الموردين على قالب الموظفين (10/12/2026): نفس النوافذ والكشف، بس الكلمات بتختلف.
+    const VENDOR = !PERSON;
+    const TW = WORKER
+        ? { start: 'بلّش شغل يوم', end: 'آخر يوم شغل', endP: '(آخر يوم شغل)', this: 'لهالموظف', stop: 'هادا آخر شهر، الموظف وقّف شغل', list: 'رواتبه الشهرية', what: 'مثلاً: بدل مواصلات' }
+        : { start: 'بلّشنا يوم', end: 'آخر يوم اشتراك', endP: '(آخر يوم اشتراك)', this: 'لهالمورد', stop: 'هادا آخر شهر، وقّفنا الاشتراك', list: 'اشتراكاته الشهرية', what: 'شو قدّملنا' };
     const $ = (id) => document.getElementById(id);
     const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const num = (n) => Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -272,25 +274,25 @@
             $('csTable').innerHTML = ordered.length ? `<div class="cs-row cs-hrow">${cType === 'all' ? '<span></span>' : ''}<span>الحركة</span><span>المبلغ</span><span>${filtered ? '' : 'الرصيد بعدها'}</span><span></span></div>` + ordered.map((m, i) => `${i === 0 || ordered[i - 1].date !== m.date ? `<div class="cs-day">${dayHead(m.date)}</div>` : ''}
                 <div class="cs-row${cType === 'all' ? '' : ' no-ic'}" data-id="${esc(m.id)}">
                     ${cType === 'all' ? `<span class="cs-ic ${m.group === 'g1' ? 'svc' : (m.group === 'g2' ? 'pay' : 'other')}"><span class="material-symbols-outlined">${esc(m.icon)}</span></span>` : ''}
-                    <span class="cs-t"><b>${esc(m.title)}</b>${subLine(m)}</span>
+                    <span class="cs-t"><b>${esc(m.title)}${m.tag ? ` <span class="cs-tag">${esc(m.tag)}</span>` : ''}</b>${subLine(m)}</span>
                     ${amountCell(m)}
                     ${filtered ? '<span></span>' : balCell(m.after, m.currency)}
                     <span class="cs-act"><button type="button" class="cl-more" aria-label="خيارات">⋯</button>
-                        <div class="cl-menu" hidden><a href="${esc(m.edit)}">تعديل</a><hr><button type="button" class="danger" data-del="${esc(m.id)}">حذف</button></div></span>
+                        <div class="cl-menu" hidden>${m.ef ? `<button type="button" data-edit="${esc(m.id)}">تعديل</button>` : `<a href="${esc(m.edit)}">تعديل</a>`}<hr><button type="button" class="danger" data-del="${esc(m.id)}">حذف</button></div></span>
                 </div>`).join('')
                 : `<p class="cl-empty">ما في حركات${range || filtered ? ' بهالفلتر' : ' لسا'}.</p>`;
         } else {
             const run = {};
             beforeCodes.forEach((c) => { run[c] = before[c]; });
-            const head = `<div class="cs-st cs-hrow"><span>التاريخ</span><span>البيان</span>${WORKER ? '<span>مدين<small>دفعات</small></span><span>دائن<small>مستحقات</small></span>' : `<span>مدين<small>${esc(P.pos)}</small></span><span>دائن<small>${esc(P.neg)}</small></span>`}<span>${filtered ? 'المجموع' : 'الرصيد'}</span></div>`;
+            const head = `<div class="cs-st cs-hrow"><span>التاريخ</span><span>البيان</span>${VENDOR ? '<span>مدين<small>دفعات</small></span><span>دائن<small>مستحقات</small></span>' : `<span>مدين<small>${esc(P.pos)}</small></span><span>دائن<small>${esc(P.neg)}</small></span>`}<span>${filtered ? 'المجموع' : 'الرصيد'}</span></div>`;
             const opening = range ? `<div class="cs-st cs-open"><span>${dayLabel(range.from)}</span><span>رصيد سابق</span><span></span><span></span><span>${beforeCodes.length ? beforeCodes.map((c) => num(before[c]) + ' ' + esc(sym(c))).join('<br>') : '0.00'}</span></div>` : '';
             let dr = 0, cr = 0;
             const body = list.map((m) => {
                 run[m.currency] = (run[m.currency] || 0) + m.delta;
                 if (m.delta > 0) dr += m.delta; else cr -= m.delta;
-                return `<div class="cs-st"><span>${dayLabel(m.date)}</span><span>${esc(m.title)}${subLine(m)}</span>${WORKER ? `<span>${m.delta < 0 ? num(-m.delta) : ''}</span><span>${m.delta > 0 ? num(m.delta) : ''}</span>` : `<span>${m.delta > 0 ? num(m.delta) : ''}</span><span>${m.delta < 0 ? num(-m.delta) : ''}</span>`}<span>${num(run[m.currency])} ${esc(sym(m.currency))}</span></div>`;
+                return `<div class="cs-st"><span>${dayLabel(m.date)}</span><span>${esc(m.title)}${subLine(m)}</span>${VENDOR ? `<span>${m.delta < 0 ? num(-m.delta) : ''}</span><span>${m.delta > 0 ? num(m.delta) : ''}</span>` : `<span>${m.delta > 0 ? num(m.delta) : ''}</span><span>${m.delta < 0 ? num(-m.delta) : ''}</span>`}<span>${num(run[m.currency])} ${esc(sym(m.currency))}</span></div>`;
             }).join('');
-            const foot = `<div class="cs-st cs-foot"><span></span><span>المجموع</span><span>${num(WORKER ? cr : dr)}</span><span>${num(WORKER ? dr : cr)}</span><span>${Object.keys(run).map((c) => num(run[c]) + ' ' + esc(sym(c))).join('<br>') || '0.00'}</span></div>`;
+            const foot = `<div class="cs-st cs-foot"><span></span><span>المجموع</span><span>${num(VENDOR ? cr : dr)}</span><span>${num(VENDOR ? dr : cr)}</span><span>${Object.keys(run).map((c) => num(run[c]) + ' ' + esc(sym(c))).join('<br>') || '0.00'}</span></div>`;
             $('csTable').innerHTML = list.length || range ? head + opening + body + foot : '<p class="cl-empty">ما في حركات لسا.</p>';
         }
         if (MOTION) { $('csTable').classList.remove('cs-anim'); void $('csTable').offsetWidth; $('csTable').classList.add('cs-anim'); }
@@ -324,13 +326,15 @@
             const typeId = b.dataset.due === 'free' ? null : +b.dataset.due;
             const t = types.find((x) => x.id === typeId);
             // الموظف (المرحلة 3، 15/11/2026): النوع اللي هو راتب شهري عنده بيفتح نافذة الشهر، والباقي النافذة العادية.
-            if (WORKER) { const s = t ? (D.subscriptions || []).find((x) => +x.type === t.id && !x.to) : null; openW(s ? 'wsub' : 'wcharge', { type: t, sub: s }); return; }
+            if (VENDOR) { const s = t ? (D.subscriptions || []).find((x) => +x.type === t.id && !x.to) : null; openW(s ? 'wsub' : 'wcharge', { type: t, sub: s }); return; }
             openTx(WORKER && t && t.name === 'راتب' ? 'sub' : 'charge', { typeId });
         });
     }
     $('mOther').addEventListener('click', (e) => { const b = e.target.closest('[data-o]'); if (b) { closeMenus(); openTx(b.dataset.o, {}); } });
 
     $('csTable').addEventListener('click', (e) => {
+        const ed = e.target.closest('[data-edit]');
+        if (ed) { closeMenus(); openEdit(M.find((x) => x.id === ed.dataset.edit)); return; }
         const b = e.target.closest('[data-del]'); if (!b) return;
         closeMenus();
         const m = M.find((x) => x.id === b.dataset.del);
@@ -362,16 +366,20 @@
         goods: { title: 'بضاعة أخدها منا', url: D.urls.goods, sign: -1, date: 'taken_on', amtLabel: 'قيمة البضاعة', group: 'other' },
         memo: { title: 'رصيد سابق', url: D.urls.memo, sign: 0, date: 'memo_date', amtLabel: 'المبلغ', group: 'other' },
         transfer: { title: 'تحويل رصيد', url: D.urls.transfer, sign: 0, date: 'memo_date', amtLabel: 'المبلغ', group: 'other' },
+        ndDebit: { title: 'مدين · عليه · بدون درج', url: D.urls.memo, sign: 1, date: 'memo_date', amtLabel: 'المبلغ', group: 'g1' },
+        ndCredit: { title: 'دائن · إله · بدون درج', url: D.urls.memo, sign: -1, date: 'memo_date', amtLabel: 'المبلغ', group: 'g2' },
+    };
+    const ND_INTRO = {
+        ndDebit: '<b>خدمة أو منتج قدّمناه إله، وحقّه عليه.</b>المبلغ بينضاف على رصيده كدين عليه، وبيطلع بكشف حسابه. ما بيدخل ولا بيطلع من أي درج، لأنه ما في فلوس انقبضت.',
+        ndCredit: '<b>خدمة أو منتج قدّمه إلنا، وحقّه إله.</b>المبلغ بينضاف لرصيده كحق إله عندنا، وبيطلع بكشف حسابه. ما بيدخل ولا بيطلع من أي درج، لأنه ما في فلوس اندفعت.',
     };
     let tx = null;
     const hidden = (n, v) => `<input type="hidden" name="${n}" value="${esc(v)}">`;
     const curOptions = () => L.currencies.map((c) => `<option value="${c.id}" data-code="${esc(c.code)}">${esc(c.code)} ${esc(c.symbol)}</option>`).join('');
     function dateField(name) {
-        return `<div class="cl-field"><label for="xDate">التاريخ</label><div class="cs-date-in">
-            <input id="xDate" name="${name}" inputmode="numeric" dir="ltr" placeholder="يوم/شهر/سنة" value="${dayLabel(D.today)}">
-            <button type="button" class="cs-today" id="xToday">اليوم</button>
-            <label class="cs-cal" title="اختار من التقويم"><span class="material-symbols-outlined">calendar_month</span><input type="date" id="xPick" tabindex="-1"></label>
-        </div><small class="cl-err" id="xDateErr" hidden>التاريخ لازم يكون يوم/شهر/سنة</small></div>`;
+        // تقويم براند الموحّد لكل النوافذ (الأشخاص 1/12، وكل النظام 10/12/2026)
+        return `<div class="cl-field"><label for="xDate">التاريخ</label>${cpDate.html({ id: 'xDate', name, today: dayLabel(D.today), label: 'التاريخ' })}`
+            + '<small class="cl-err" id="xDateErr" hidden>التاريخ لازم يكون يوم/شهر/سنة</small></div>';
     }
     function moneyFields(label) {
         return `<div class="cs-two"><div class="cl-field"><label for="xAmt">${label}</label><input id="xAmt" inputmode="decimal" dir="ltr" placeholder="0.00"><small class="cs-hint" id="xHint"></small></div>
@@ -386,9 +394,15 @@
     const seg = (a, b) => `<div class="cl-seg cs-dir" id="xDir"><button type="button" class="on" data-d="${a[0]}">${a[1]}</button><button type="button" data-d="${b[0]}">${b[1]}</button></div>`;
     function monthLabel() { const d = new Date(D.today + 'T00:00:00'); return (d.getMonth() + 1) + '/' + d.getFullYear(); }
 
+    // تنبيه الدفعة القديمة بيسأل عن نوع الحركة المفتوحة (6/12/2026)
+    window.cpReconKind = () => tx && tx.kind;
     function openTx(kind, opt) {
+        // الأشخاص: مدين ودائن (بدرج أو بدون) بنموذج المبلغ الموحّد تبع الزبائن (1/12/2026)
+        if (PERSON && ['give', 'take', 'ndDebit', 'ndCredit'].includes(kind)) { openP(kind, opt); return; }
+        // الموظف والمورد (10/12/2026): الدفعة والبضاعة والخصم بنموذج المبلغ الموحّد كمان
+        if (VENDOR && ['pay', 'goods', 'discount'].includes(kind)) { openP(kind, opt); return; }
         const K = KIND[kind];
-        tx = { kind, opt, plain: kind === 'memo' || kind === 'transfer' };
+        tx = { kind, opt, plain: kind === 'memo' || kind === 'transfer' || kind === 'ndDebit' || kind === 'ndCredit' };
         let title = K.title, fields = '', hid = '';
         const pk = L.partyKey;
         if (kind === 'charge' || kind === 'sub') {
@@ -426,6 +440,17 @@
             const b = PERSON ? ['owed_by_us', P.neg] : ['owed_to_us', 'عليه'];
             fields = `<div class="cl-field"><label>الرصيد</label>${seg(a, b)}<input type="hidden" name="direction" id="xDirIn" value="${a[0]}"></div>`
                 + plainMoney() + dateField(K.date);
+        } else if (kind === 'ndDebit' || kind === 'ndCredit') {
+            // النظام كله بالشيكل، فالعملة ثابتة شيكل
+            const [t, id] = pk.split(':');
+            const ils = L.currencies.find((c) => c.code === 'ILS') || L.currencies[0];
+            hid = hidden('party_key', pk) + hidden('party_type', t) + hidden('party_id', id) + hidden('reason', 'no_drawer')
+                + hidden('direction', kind === 'ndDebit' ? 'owed_to_us' : 'owed_by_us');
+            fields = `<div class="cs-nd-intro ${kind === 'ndDebit' ? 'debit' : 'credit'}">${ND_INTRO[kind]}</div>`
+                + `<div class="cl-field"><label for="xAmt">المبلغ</label><input id="xAmt" name="amount" inputmode="decimal" dir="ltr" placeholder="0.00"></div>`
+                + `<select id="xCur" name="currency_id" hidden data-native><option value="${ils.id}" data-code="ILS" selected>ILS</option></select>`
+                + dateField(K.date)
+                + '<div class="cl-field"><label for="xWhat">البيان، شو الخدمة أو المنتج؟</label><input id="xWhat" name="notes" maxlength="1000" required placeholder="مثلاً: تصميم بوستر لمحله"></div>';
         } else if (kind === 'transfer') {
             const opts = L.targets.map((t) => `<option value="${esc(t.key)}">${esc(t.name)} · ${esc(t.type)}</option>`).join('');
             hid = hidden('direction', 'owed_to_us') + '<input type="hidden" name="source_party_key" id="xSrc"><input type="hidden" name="target_party_key" id="xDst">';
@@ -433,7 +458,7 @@
                 <div class="cl-field"><label for="xOther">الحساب التاني</label><select id="xOther" class="cs-sel">${opts}</select><small class="cs-hint" id="xOtherAfter"></small></div>`
                 + plainMoney() + dateField(K.date);
         }
-        if (!fields.includes('id="xNotes"')) fields += '<div class="cl-field"><label for="xNotes">ملاحظات</label><textarea id="xNotes" name="notes" rows="2" placeholder="اختياري"></textarea></div>';
+        if (!fields.includes('id="xNotes"') && !fields.includes('name="notes"')) fields += '<div class="cl-field"><label for="xNotes">ملاحظات</label><textarea id="xNotes" name="notes" rows="2" placeholder="اختياري"></textarea></div>';
         $('txTitle').textContent = title;
         $('txHidden').innerHTML = hid;
         $('txFields').innerHTML = fields;
@@ -486,8 +511,8 @@
             if ($('xRateWrap')) { $('xRateL').textContent = 'سعر صرف ' + ({ USD: 'الدولار', JOD: 'الدينار', ILS: 'الشيكل' }[(cur.selectedOptions[0] && cur.selectedOptions[0].dataset.code) || ''] || 'العملة'); $('xRateWrap').hidden = !fx; }
             check();
         });
-        $('xToday').addEventListener('click', () => { $('xDate').value = dayLabel(D.today); check(); });
-        $('xPick').addEventListener('change', () => { if ($('xPick').value) $('xDate').value = dayLabel($('xPick').value); check(); });
+        if ($('xToday')) $('xToday').addEventListener('click', () => { $('xDate').value = dayLabel(D.today); check(); });
+        if ($('xPick')) $('xPick').addEventListener('change', () => { if ($('xPick').value) $('xDate').value = dayLabel($('xPick').value); check(); });
         $('txFields').addEventListener('input', check);
         const fill = $('xFill'); if (fill) fill.addEventListener('click', () => { $('xAmt').value = balanceBy('ILS').toFixed(2); check(); });
         check();
@@ -536,13 +561,13 @@
             } else if ($('xOtherAfter')) { $('xOtherAfter').textContent = ''; }
         }
         const curKey = tx.plain ? code : 'ILS';
-        const after = balanceBy(curKey) + sign * ils;
+        const after = balanceBy(curKey) - (tx.edit && tx.edit.currency === curKey ? tx.edit.delta : 0) + sign * ils;
         $('txAfter').innerHTML = ils ? 'الرصيد بعدها: ' + balCell(after, curKey) + (Math.abs(after) >= 0.005 ? ` <small>(${word(after)})</small>` : '') : '';
         let dup = null;
         if (ils && day && tx.kind !== 'transfer') {
             const group = KIND[tx.kind].group;
             const dd = new Date(day + 'T00:00:00');
-            dup = M.find((m) => m.group === group && Math.abs(Math.abs(m.delta) - ils) < 0.005 && Math.abs((new Date(m.date + 'T00:00:00') - dd) / 864e5) <= 3);
+            dup = M.find((m) => m.group === group && !(tx.edit && m.id === tx.edit.id) && Math.abs(Math.abs(m.delta) - ils) < 0.005 && Math.abs((new Date(m.date + 'T00:00:00') - dd) / 864e5) <= 3);
         }
         $('txDup').hidden = !dup;
         if (dup) $('txDupTxt').textContent = `في حركة بنفس المبلغ بتاريخ ${dayLabel(dup.date)}: ${dup.title}. تأكد إنها مش مكررة.`;
@@ -566,12 +591,12 @@
     const NB = (t) => `<bdi class="num" dir="ltr">${t}</bdi>`;
     const curOf = (id) => L.currencies.find((c) => +c.id === +id) || L.currencies.find((c) => c.code === 'ILS');
     const sysRate = (id) => +(L.rates || {})[id] || 0;
-    function wMoney() {
+    function wMoney(fixed) {
         const items = L.currencies.map((c) => `<button type="button" role="option" data-cur="${c.id}">${esc(c.name || c.code)} ${esc(c.symbol)}</button>`).join('');
         return `<div class="cl-field"><label for="xAmt">المبلغ</label>
             <div class="cp-amt"><input id="xAmt" inputmode="decimal" dir="ltr" placeholder="0.00" autocomplete="off">
-                <div class="cp-cur"><button type="button" class="cp-cur-b" id="xCurB" aria-haspopup="listbox" aria-label="العملة"><span id="xCurS"></span><span class="cp-cur-ar">▾</span></button>
-                <div class="cp-cur-m" id="xCurM" role="listbox" hidden>${items}</div></div></div>
+                ${fixed ? '<span class="cl2-cur">₪</span>' : `<div class="cp-cur"><button type="button" class="cp-cur-b" id="xCurB" aria-haspopup="listbox" aria-label="العملة"><span id="xCurS"></span><span class="cp-cur-ar">▾</span></button>
+                <div class="cp-cur-m" id="xCurM" role="listbox" hidden>${items}</div></div>`}</div>
             <input type="hidden" name="currency_id" id="xCur" value="${L.ilsId}">
             <div class="cp-rate" id="xRateWrap" hidden><span>سعر الصرف</span><input id="xRate" name="exchange_rate" inputmode="decimal" dir="ltr" autocomplete="off"><span id="xIls"></span><small class="cp-rate-sys" id="xRateSys"></small></div>
             <small class="cp-hint" id="xHint"></small></div>
@@ -610,10 +635,10 @@
         if (!isFirst() && !tx.stop) return `<p class="cs-autod">بينسجل بتاريخ ${NB(dayLabel(lock + '-' + String(n).padStart(2, '0')))} (آخر يوم بالشهر)</p>`;
         const f = (id, lab, v, data) => `<div class="cl-field"><label for="${id}">${lab}</label>${cpDate.html({ id, value: v + '/' + plabel(p), today: dayLabel(D.today), data: { lock, ...data }, label: lab })}</div>`;
         let h = '';
-        if (isFirst()) h += f('xD1', 'بلّش شغل يوم', tx.d1, { 'min-day': 1, 'max-day': tx.stop ? tx.d2 : n, 'range-to': tx.stop ? tx.d2 : n });
-        if (tx.stop) h += f('xD2', 'آخر يوم شغل', tx.d2, { 'min-day': isFirst() ? tx.d1 : 1, 'max-day': n, 'range-from': isFirst() ? tx.d1 : 1 });
+        if (isFirst()) h += f('xD1', TW.start, tx.d1, { 'min-day': 1, 'max-day': tx.stop ? tx.d2 : n, 'range-to': tx.stop ? tx.d2 : n });
+        if (tx.stop) h += f('xD2', TW.end, tx.d2, { 'min-day': isFirst() ? tx.d1 : 1, 'max-day': n, 'range-from': isFirst() ? tx.d1 : 1 });
         const at = tx.stop ? tx.d2 + '/' + plabel(p) : n + '/' + plabel(p);
-        return (isFirst() && tx.stop ? `<div class="cs-two">${h}</div>` : h) + `<p class="cs-autod">بينسجل بتاريخ ${NB(at)} ${tx.stop ? '(آخر يوم شغل)' : '(آخر يوم بالشهر)'} · ${subDays()} يوم من ${n}</p>`;
+        return (isFirst() && tx.stop ? `<div class="cs-two">${h}</div>` : h) + `<p class="cs-autod">بينسجل بتاريخ ${NB(at)} ${tx.stop ? TW.endP : '(آخر يوم بالشهر)'} · ${subDays()} يوم من ${n}</p>`;
     }
     function subReset() {
         const n = pdim(tx.p);
@@ -626,7 +651,7 @@
         $('xDays').innerHTML = subDayFields();
         const d = tx.sub.dates[pkey(tx.p)];
         $('txDup').hidden = !d;
-        if (d) $('txDupTxt').textContent = `${tx.sub.title} شهر ${plabel(tx.p)} انضاف قبل لهالموظف. متأكد بدك تضيفه مرة ثانية؟`;
+        if (d) $('txDupTxt').textContent = `${tx.sub.title} شهر ${plabel(tx.p)} انضاف قبل ${TW.this}. متأكد بدك تضيفه مرة ثانية؟`;
         if (!tx.manual && curOf($('xCur').value).code === 'ILS') $('xAmt').value = String(subSugg());
         if (tx.noteAuto) $('xNotes').value = subNote();
         $('xPeriod').value = pkey(tx.p);
@@ -646,12 +671,12 @@
             tx.p = firstMissing(tx.sub); tx.stop = false; tx.noteAuto = true; subReset();
             hid = '<input type="hidden" name="period" id="xPeriod"><input type="hidden" name="start_day" id="xStartDay"><input type="hidden" name="end_day" id="xEndDay"><input type="hidden" name="stop" id="xStopIn" value="0"><input type="hidden" name="again" id="xAgain" value="0">';
             fields = '<div class="cs-subbar" id="xSubBar"></div>' + wMoney() + '<div id="xDays"></div>' + wNotes()
-                + '<label class="cs-stopt"><input type="checkbox" id="xStop"> هادا آخر شهر، الموظف وقّف شغل</label>'
-                + `<p class="cs-autod" id="xStopNote" hidden>بعد الحفظ بينشال «${esc(tx.sub.title)}» من رواتبه الشهرية، والحركات القديمة بتضل.</p>`;
+                + `<label class="cs-stopt"><input type="checkbox" id="xStop"> ${TW.stop}</label>`
+                + `<p class="cs-autod" id="xStopNote" hidden>بعد الحفظ بينشال «${esc(tx.sub.title)}» من ${TW.list}، والحركات القديمة بتضل.</p>`;
         } else {
             action = D.urls.charge;
             hid = hidden('vendor_id', D.id) + (t ? hidden('charge_type_id', t.id) : '');
-            fields = (t ? '' : '<div class="cl-field"><label for="xWhat">البيان</label><input id="xWhat" name="title" maxlength="255" placeholder="مثلاً: بدل مواصلات"></div>')
+            fields = (t ? '' : `<div class="cl-field"><label for="xWhat">البيان</label><input id="xWhat" name="title" maxlength="255" placeholder="${TW.what}"></div>`)
                 + wMoney()
                 + `<div class="cl-field"><label for="xDate">التاريخ</label>${cpDate.html({ id: 'xDate', name: 'charge_date', today: dayLabel(D.today), label: 'التاريخ' })}<small class="cl-err" id="xDateErr" hidden>التاريخ لازم يكون يوم/شهر/سنة</small></div>`
                 + wNotes();
@@ -667,9 +692,50 @@
         if (tx.sub) subPaint(); else wCheck();
         setTimeout(() => { const f = $('xWhat') || $('xAmt'); f.focus(); if (tx && tx.sub) f.select(); }, 30);
     }
+    function openP(kind, opt) {
+        const K = KIND[kind], nd = kind === 'ndDebit' || kind === 'ndCredit', pk = L.partyKey;
+        const last = M.filter((m) => m.group === K.group && m.currency === 'ILS').sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+        tx = { kind, w: true, p: true, sign: K.sign, group: K.group, type: null, sub: null, last: last ? Math.abs(last.delta) : null };
+        let hid, title = K.title;
+        if (nd) {
+            const [t, id] = pk.split(':');
+            hid = hidden('party_key', pk) + hidden('party_type', t) + hidden('party_id', id) + hidden('reason', 'no_drawer')
+                + hidden('direction', kind === 'ndDebit' ? 'owed_to_us' : 'owed_by_us');
+        } else if (kind === 'goods' || kind === 'discount') {
+            const [t, id] = pk.split(':');
+            hid = hidden('party_key', pk) + hidden('party_type', t) + hidden('party_id', id) + hidden('category', kind === 'goods' ? 'other' : 'discount');
+        } else {
+            const p = L.methods.find((x) => x.id === opt.methodId);
+            title += ' · ' + p.name;
+            hid = hidden('party_key', pk) + hidden('fund_id', L.fundId) + hidden('payment_method_id', p.id) + hidden('name', D.title);
+        }
+        // بدون درج بالشيكل بس (قرار 1/12/2026)، فما في زر عملة
+        const fields = (nd ? `<div class="cs-nd-intro ${kind === 'ndDebit' ? 'debit' : 'credit'}">${ND_INTRO[kind]}</div>` : '')
+            + wMoney(nd)
+            + `<div class="cl-field"><label for="xDate">التاريخ</label>${cpDate.html({ id: 'xDate', name: K.date, today: dayLabel(D.today), label: 'التاريخ' })}<small class="cl-err" id="xDateErr" hidden>التاريخ لازم يكون يوم/شهر/سنة</small></div>`
+            + (nd ? '<div class="cl-field"><label for="xWhat">البيان، شو الخدمة أو المنتج؟</label><input id="xWhat" name="notes" maxlength="1000" placeholder="مثلاً: تصميم بوستر لمحله" autocomplete="off"></div>'
+                // الموظف: كل اللي بيطلعله «دفعة»، والسلفة وصف (تسليم 1/11 §12)
+                : WORKER && kind === 'pay' ? `<div class="cl-field"><label for="xNotes">الوصف</label><input id="xNotes" name="notes" maxlength="255" placeholder="اكتب أو اختار" autocomplete="off">
+                    <div class="cs-chips cs-desc" id="xDesc">${['راتب', 'سلفة', 'مكافأة', 'عمل إضافي'].map((w) => `<button type="button" data-w="${w}">${w}</button>`).join('')}</div></div>`
+                : wNotes());
+        const whatF = kind === 'goods' ? '<div class="cl-field"><label for="xWhat">شو أخد</label><input id="xWhat" name="title" maxlength="255" autocomplete="off"></div>' : '';
+        $('txTitle').textContent = title;
+        $('txHidden').innerHTML = hid;
+        $('txFields').innerHTML = whatF + fields;
+        $('txForm').action = K.url;
+        $('txSave').disabled = true;
+        $('txSave').textContent = 'احفظ';
+        $('txSheet').hidden = false;
+        wSetCur(L.ilsId);
+        wCheck();
+        const desc = $('xDesc');
+        if (desc) desc.addEventListener('click', (e) => { const b = e.target.closest('[data-w]'); if (!b) return; $('xNotes').value = b.dataset.w; desc.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); });
+        setTimeout(() => ($('xWhat') && kind === 'goods' ? $('xWhat') : $('xAmt')).focus(), 30);
+    }
     function wSetCur(id) {
         const c = curOf(id);
         $('xCur').value = c.id;
+        if (!$('xCurS')) return;
         $('xCurS').textContent = c.symbol;
         $('xCurM').querySelectorAll('[data-cur]').forEach((b) => b.classList.toggle('on', +b.dataset.cur === +c.id));
         const fx = c.code !== 'ILS';
@@ -689,8 +755,10 @@
             const same = ils && Math.abs(a - sg) < 0.005;
             const calc = part ? `${NB(num(tx.sub.amount))} ÷ ${n} يوم × ${d} يوم = ${NB(num(sg) + ' ₪')}` : `${esc(tx.sub.title)} الشهري: ${NB(num(tx.sub.amount) + ' ₪')}`;
             html = same ? (part ? 'الشهر مش كامل: ' + calc : '') : `${part ? 'المقترح: ' : ''}${calc} · <button type="button" class="cp-use" data-use="${sg}">استخدمه</button>`;
+        } else if (tx.p && tx.last != null && !(ils && Math.abs(a - tx.last) < 0.005)) {
+            html = `آخر مرة ${PERSON ? 'لهالشخص' : TW.this}: ${NB(num(tx.last) + ' ₪')} · <button type="button" class="cp-use" data-use="${tx.last}">استخدمه</button>`;
         } else if (tx.type && tx.type.last != null && !(ils && Math.abs(a - tx.type.last) < 0.005)) {
-            html = `آخر مرة لهالموظف: ${NB(num(tx.type.last) + ' ₪')} · <button type="button" class="cp-use" data-use="${tx.type.last}">استخدمه</button>`;
+            html = `آخر مرة ${TW.this}: ${NB(num(tx.type.last) + ' ₪')} · <button type="button" class="cp-use" data-use="${tx.type.last}">استخدمه</button>`;
         }
         $('xHint').innerHTML = html;
     }
@@ -705,9 +773,9 @@
         $('xIls').innerHTML = fx && ils ? '= <b>' + NB(num(ils) + ' ₪') + '</b>' : '';
         const sr = sysRate(c.id), cur = parseFloat($('xRate').value);
         $('xRateSys').innerHTML = !fx ? '' : (!sr || Math.abs(cur - sr) < 1e-9 ? 'السعر العالمي' : '<button type="button" class="cp-use" data-rate-sys="1" title="رجّع السعر العالمي">↺ السعر العالمي</button>');
-        const nowV = balanceBy('ILS'), after = nowV + ils;
+        const nowV = balanceBy('ILS') - (tx.edit && tx.edit.currency === 'ILS' ? tx.edit.delta : 0), after = nowV + (tx.p ? tx.sign : 1) * ils;
         const box = (lab, v) => { const cls = tone(v); return `<span class="cs-bl"><span>${lab}</span><b class="${cls}">${cls === 'zero' ? 'مسدّد' : NB(num(v) + ' ₪')}</b></span>`; };
-        $('txAfter').innerHTML = box('رصيده هلأ', nowV) + (ils ? box('بعد المستحق', after) : '');
+        $('txAfter').innerHTML = box('رصيده هلأ', nowV) + (ils ? box(tx.p ? 'بعدها' : 'بعد المستحق', after) : '');
         wHint();
         if (tx.sub) {
             const d = tx.sub.dates[pkey(tx.p)];
@@ -716,7 +784,7 @@
             let dup = null;
             if (ils && day) {
                 const dd = new Date(day + 'T00:00:00');
-                dup = M.find((m) => m.group === 'g1' && Math.abs(Math.abs(m.delta) - ils) < 0.005 && Math.abs((new Date(m.date + 'T00:00:00') - dd) / 864e5) <= 3);
+                dup = M.find((m) => m.group === (tx.group || 'g1') && !(tx.edit && m.id === tx.edit.id) && Math.abs(Math.abs(m.delta) - ils) < 0.005 && Math.abs((new Date(m.date + 'T00:00:00') - dd) / 864e5) <= 3);
             }
             $('txDup').hidden = !dup;
             if (dup) $('txDupTxt').textContent = `في حركة بنفس المبلغ بتاريخ ${dayLabel(dup.date)}: ${dup.title}. تأكد إنها مش مكررة.`;
@@ -725,7 +793,7 @@
         const okRate = !fx || parseFloat($('xRate').value) > 0;
         $('txSave').disabled = !(a > 0 && day && okWhat && okRate);
     }
-    if (WORKER) {
+    {
         const F = $('txFields');
         F.addEventListener('click', (e) => {
             if (!tx || !tx.w) return;
@@ -764,6 +832,58 @@
             if (tx && tx.w && e.key === 'Enter' && ['xAmt', 'xRate', 'xDate', 'xD1', 'xD2'].includes(e.target.id)) { e.preventDefault(); if (!$('txSave').disabled) $('txForm').requestSubmit(); }
         });
         document.addEventListener('click', (e) => { const m = $('xCurM'); if (m && !m.hidden && !e.target.closest('.cp-cur')) m.hidden = true; });
+    }
+
+    /* ——— التعديل = نفس نافذة الإضافة معبّاية (قرار 10/12/2026) ——— */
+    function openEdit(m) {
+        const ef = m && m.ef;
+        if (!ef) { if (m && m.edit) location.href = m.edit; return; }
+        const okMethod = (id) => (L.methods.some((p) => p.id === id) ? id : (L.methods[0] || {}).id);
+        if (ef.type === 'charge') {
+            const t = ef.chargeType ? (L.dueTypes || []).find((x) => x.id === ef.chargeType) : null;
+            openW('wcharge', { type: t || null, sub: null });
+            if (!t && ef.chargeType) $('txHidden').insertAdjacentHTML('beforeend', hidden('charge_type_id', ef.chargeType));
+            if (!$('xWhat')) $('txHidden').insertAdjacentHTML('beforeend', hidden('title', ef.title));
+            if ($('xBill')) $('xBill').closest('.cl-field').hidden = true;
+        } else if (ef.type === 'payment') {
+            if (PERSON) openTx(ef.out ? 'give' : 'take', { methodId: okMethod(ef.method) });
+            else if (ef.pkind === 'advance') openTx('advance', {});
+            else openTx('pay', { methodId: okMethod(ef.method) });
+        } else if (ef.type === 'goods') openTx(ef.discount ? 'discount' : 'goods', {});
+        else if (ef.type === 'memo' && ef.reason === 'no_drawer' && PERSON) openTx(ef.direction === 'owed_to_us' ? 'ndDebit' : 'ndCredit', {});
+        else if (ef.type === 'memo') openTx('memo', {});
+        else { location.href = m.edit; return; }
+        tx.edit = m;
+        const v = (id, val) => { const el = $(id); if (el && val != null) el.value = val; };
+        $('txTitle').textContent = 'تعديل ' + $('txTitle').textContent;
+        $('txForm').action = ef.url;
+        $('txHidden').insertAdjacentHTML('beforeend', hidden('_method', 'PUT'));
+        const fund = $('txHidden').querySelector('[name="fund_id"]'); if (fund) fund.remove();
+        if (tx.kind === 'memo') {
+            const r = $('txHidden').querySelector('[name="reason"]'); if (r) r.value = ef.reason || 'opening';
+            const dir = $('xDir');
+            if (ef.transfer) { dir.closest('.cl-field').hidden = true; }
+            dir.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.d === ef.direction));
+            $('xDirIn').value = ef.direction;
+        }
+        if (['pay', 'give', 'take'].includes(tx.kind)) {
+            const pm = $('txHidden').querySelector('[name="payment_method_id"]'); if (pm) pm.remove();
+            const cur = okMethod(ef.method);
+            $('txFields').insertAdjacentHTML('afterbegin', `<div class="cl-field"><label>الدرج</label><div class="cl-seg cs-mseg" id="xMSeg">${L.methods.map((p) => `<button type="button" data-pm="${p.id}"${p.id === cur ? ' class="on"' : ''}>${esc(p.name)}</button>`).join('')}</div>
+                <input type="hidden" name="payment_method_id" id="xPmIn" value="${esc(cur)}"></div>`);
+            const base = $('txTitle').textContent.split(' · ')[0];
+            $('xMSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-pm]'); if (!b) return; $('xMSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); $('xPmIn').value = b.dataset.pm; $('txTitle').textContent = base + ' · ' + b.textContent; });
+        }
+        if (tx.kind === 'advance') v('xMethod', ef.method);
+        if ($('xWhat')) v('xWhat', tx.kind === 'ndDebit' || tx.kind === 'ndCredit' ? ef.notes : (ef.title || ''));
+        if ($('xCurB') && tx.w) wSetCur(ef.cur);
+        else if ($('xCur') && $('xCur').tagName === 'SELECT') { $('xCur').value = ef.cur; $('xCur').dispatchEvent(new Event('change', { bubbles: true })); }
+        v('xAmt', String(ef.amt));
+        if (ef.rate) v('xRate', String(ef.rate));
+        if ($('xDate') && ef.date) { $('xDate').value = dayLabel(ef.date); cpDate.sync($('xDate')); }
+        if (!(tx.kind === 'ndDebit' || tx.kind === 'ndCredit')) v('xNotes', ef.notes);
+        $('txSave').textContent = 'احفظ التعديل';
+        if (tx.w) wCheck(); else check();
     }
 
     /* ——— الرواتب والاشتراكات الشهرية ——— */
@@ -827,7 +947,14 @@
             else if (qk === 'give' && KIND.goods && !WORKER) openTx('goods', {});
         }
         if (qk) history.replaceState(null, '', location.pathname);
+        const ek = new URLSearchParams(location.search).get('edit');
+        if (ek) {
+            const m = M.find((x) => x.ef && x.ef.key === ek);
+            if (m) openEdit(m);
+            history.replaceState(null, '', location.pathname);
+        }
     }
 })();
 </script>
+@include('cp.partials.recon-guard')
 @endsection

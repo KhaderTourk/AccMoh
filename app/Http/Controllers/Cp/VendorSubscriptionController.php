@@ -75,7 +75,11 @@ class VendorSubscriptionController extends Controller
             'amount' => ['required', 'numeric', 'gt:0'],
         ]);
         $vendor = $subscription->vendor;
-        $back = redirect()->route('cp.'.$vendor->type->routePrefix().'.index');
+        // بيرجع لنفس الصفحة اللي انضاف منها الشهر (طلب م. محمد 10/12/2026: ما ينقلك على شاشة ثانية)
+        $from = (string) $request->headers->get('referer');
+        $back = $from !== '' && parse_url($from, PHP_URL_HOST) === $request->getHost() && ! str_contains($from, 'embed=1')
+            ? redirect()->to($from)
+            : redirect()->route('cp.'.$vendor->type->routePrefix().'.index');
         $added = DB::transaction(function () use ($subscription, $data, $charges) {
             VendorSubscription::query()->whereKey($subscription->id)->lockForUpdate()->first();
 

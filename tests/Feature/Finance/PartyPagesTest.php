@@ -120,4 +120,31 @@ class PartyPagesTest extends TestCase
         $this->actingAs($this->user)->get(route('cp.persons.export-pdf', $person))
             ->assertOk()->assertSee('كشف حساب شخصي')->assertSee('تحويل رصيد')->assertDontSee('خلال 15 يوماً')->assertDontSee('ختم الشركة');
     }
+
+    public function test_person_list_cards_split_owe_and_due_and_edit_returns_to_profile(): void
+    {
+        $a = Person::query()->create(['name' => 'عليه كبير', 'relationship' => 'جار', 'is_active' => true]);
+        $b = Person::query()->create(['name' => 'إله عندي', 'is_active' => true]);
+        $memo = fn ($p, $dir, $amt, $date) => $this->actingAs($this->user)->post(route('cp.balance-memos.store'), [
+            'party_key' => 'person:'.$p->id, 'party_type' => 'person', 'party_id' => $p->id, 'reason' => 'no_drawer',
+            'direction' => $dir, 'amount' => $amt, 'currency_id' => $this->ils->id, 'memo_date' => $date, 'notes' => 'تجربة',
+        ])->assertRedirect();
+        $memo($a, 'owed_to_us', 2500, now()->subDays(40)->format('j/n/Y'));
+        $memo($b, 'owed_by_us', 700, now()->format('j/n/Y'));
+
+        $res = $this->actingAs($this->user)->get(route('cp.persons.index'))->assertOk()->assertSee('الأشخاص');
+        $head = \App\Http\Controllers\Cp\PersonController::head($res->viewData('people'));
+        $this->assertEquals(2500, $head['owe']['total']);
+        $this->assertSame(1, $head['owe']['lateCount']);
+        $this->assertSame(1, $head['owe']['bigCount']);
+        $this->assertEquals(700, $head['due']['total']);
+        $this->assertSame(0, $head['due']['lateCount']);
+        $row = $res->viewData('people')->firstWhere('id', $a->id);
+        $this->assertSame('جار', $row['rel']);
+        $this->assertSame(40, $row['mvDays']);
+
+        $this->actingAs($this->user)->put(route('cp.persons.update', $a), ['name' => 'عليه كبير', 'relationship' => 'صديق', 'return' => 'show'])
+            ->assertRedirect(route('cp.persons.show', $a));
+        $this->assertSame('صديق', $a->fresh()->relationship);
+    }
 }

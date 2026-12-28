@@ -60,7 +60,7 @@
             const menu = s.closest('.cl-menu'); if (menu) menu.hidden = true;
             method = +s.dataset.settle;
             $('blMethod').value = method; $('blSheetT').textContent = 'تسوية رصيد · ' + s.dataset.name;
-            const first = document.querySelector('#blCurSeg [data-cur]');
+            const first = document.querySelector('#blCurSeg [data-code="' + (s.dataset.code || '') + '"]') || document.querySelector('#blCurSeg [data-cur]');
             code = first.dataset.code; $('blCur').value = first.dataset.cur;
             $('blActual').value = ''; $('blNotes').value = ''; paint();
             $('blSheet').hidden = false; document.body.style.overflow = 'hidden'; setTimeout(() => $('blActual').focus(), 40);

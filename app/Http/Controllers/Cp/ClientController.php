@@ -163,7 +163,7 @@ class ClientController extends Controller
         $ils = Currency::byCode('ILS');
 
         $methods = \App\Models\CashPayment::query()
-            ->whereIn('id', $data['timeline']->where('type', 'payment')->pluck('id'))
+            ->whereIn('id', $data['timeline']->whereIn('type', ['payment', 'refund'])->pluck('id'))
             ->with('paymentMethod')->get()->keyBy('id');
         $takes = $data['goodsTakes']->keyBy('id');
         $memos = $data['balanceMemos']->keyBy('id');
@@ -188,6 +188,7 @@ class ClientController extends Controller
                     'title' => $services[$m['id']]?->title ?: 'خدمة',
                     'icon' => 'work',
                     'edit' => route('cp.client-services.edit', $m['id']),
+                    'ef' => \App\Support\EditForm::of($services[$m['id']] ?? null),
                     'delete' => route('cp.client-services.destroy', $m['id']),
                 ],
                 'payment' => [
@@ -196,6 +197,7 @@ class ClientController extends Controller
                     'title' => 'دفعة · '.($methods[$m['id']]?->paymentMethod?->name ?: ''),
                     'icon' => 'payments',
                     'edit' => route('cp.payments.edit', $m['id']),
+                    'ef' => \App\Support\EditForm::of($methods[$m['id']] ?? null),
                     'delete' => route('cp.payments.destroy', $m['id']),
                 ],
                 'goods' => [
@@ -206,6 +208,7 @@ class ClientController extends Controller
                         : 'دفعة بضاعة'.($takes[$m['id']]?->title ? ' · '.$takes[$m['id']]->title : ''),
                     'icon' => self::isDiscount($takes[$m['id']] ?? null) ? 'percent' : 'inventory_2',
                     'edit' => route('cp.client-goods-takes.edit', $m['id']),
+                    'ef' => \App\Support\EditForm::of($takes[$m['id']] ?? null),
                     'delete' => route('cp.client-goods-takes.destroy', $m['id']),
                 ],
                 'memo' => [
@@ -214,6 +217,7 @@ class ClientController extends Controller
                     'title' => $m['title'],
                     'icon' => 'history',
                     'edit' => route('cp.balance-memos.edit', $m['id']),
+                    'ef' => \App\Support\EditForm::of($memos[$m['id']] ?? null),
                     'delete' => route('cp.balance-memos.destroy', $m['id']),
                 ],
                 'refund' => [
@@ -222,6 +226,7 @@ class ClientController extends Controller
                     'title' => $m['title'],
                     'icon' => 'undo',
                     'edit' => route('cp.payments.edit', $m['id']),
+                    'ef' => \App\Support\EditForm::of($methods[$m['id']] ?? null),
                     'delete' => route('cp.payments.destroy', $m['id']),
                 ],
                 default => ['group' => 'other', 'kind' => 'أخرى', 'title' => $m['title'], 'icon' => 'layers', 'edit' => null, 'delete' => null],
