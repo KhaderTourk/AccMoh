@@ -21,6 +21,7 @@ use App\Support\DrawerPlaces;
 use App\Support\Money;
 use App\Support\Rates;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -47,6 +48,8 @@ class BalanceController extends Controller
         $rates = Rates::today();
         $cards = [];
         $total = 0.0;
+        $light = LedgerEntry::query()->select(['id', 'payment_method_id', 'currency_id', 'occurred_on', 'reverses_entry_id'])->toBase()->get()
+            ->groupBy(fn ($e) => $e->payment_method_id.'.'.$e->currency_id);
         foreach ($snapshot['methods'] as $method) {
             $byCurrency = [];
             $ils = 0.0;
@@ -64,17 +67,17 @@ class BalanceController extends Controller
                 $ils += Rates::toIls($sum, $c->code);
             }
             $total += $ils;
-            // حالة المطابقة لكل عملة لحال (7/12/2026): العملة اللي رصيدها صفر وما إلها مطابقة ما بتطلع.
-            $recon = [];
-            foreach ($byCurrency as $bc) {
+            // كل عملة زي صندوق لحاله (28/12/2026): وين وقفت، كم جديدة بعدها، ومتى آخر مطابقة.
+            foreach ($byCurrency as $k => $bc) {
+                $rows = $light->get($method->id.'.'.$bc['id'], collect());
                 $cp = DrawerCheckpoint::get($method->id, $bc['code']);
-                if (! $cp && $bc['zero']) {
-                    continue;
-                }
-                $cp = $cp ? DrawerCheckpoint::effective($method->id, $bc['id'], $cp) : null;
-                $recon[] = ['name' => $bc['name'], 'at' => $cp ? DrawerCheckpoint::at($cp) : null, 'new' => DrawerCheckpoint::newCount($method->id, $bc['id'], $cp), 'stop' => ($cp['kind'] ?? '') === 'stop'];
+                $byCurrency[$k] += [
+                    'used' => $rows->isNotEmpty(),
+                    'line' => DrawerCheckpoint::line($rows, DrawerCheckpoint::stop($method->id, $bc['code'])),
+                    'match' => $cp && $rows->isNotEmpty() ? DrawerCheckpoint::at($cp) : null,
+                ];
             }
-            $cards[] = ['method' => $method, 'ils' => round($ils, 2), 'currencies' => $byCurrency, 'byFund' => $byFund, 'recon' => $recon];
+            $cards[] = ['method' => $method, 'ils' => round($ils, 2), 'currencies' => $byCurrency, 'byFund' => $byFund];
         }
 
         $wizard = $this->wizardData($cards, $snapshot);
@@ -135,30 +138,27 @@ class BalanceController extends Controller
         [$tab, $funds] = $this->tabFunds($request, $snapshot);
         $from = DateRange::normalize((string) $request->query('from')) ?: null;
         $to = DateRange::normalize((string) $request->query('to')) ?: null;
-        $cur = $snapshot['currencies']->firstWhere('code', (string) $request->query('cur'));
+        // كل عملة بتنفتح لحالها (28/12/2026)، والدرج بيفتح على آخر عملة انفتحت فيه.
+        $cookie = 'drawer_cur_'.$method->id;
+        $cur = $snapshot['currencies']->firstWhere('code', (string) $request->query('cur'))
+            ?? $snapshot['currencies']->firstWhere('code', (string) $request->cookie($cookie))
+            ?? $snapshot['currencies']->firstWhere('code', 'ILS')
+            ?? $snapshot['currencies']->first();
+        Cookie::queue($cookie, $cur->code, 60 * 24 * 365);
 
         $entries = LedgerEntry::query()
             ->where('payment_method_id', $method->id)
             ->whereIn('fund_id', $funds->pluck('id'))
-            ->when($cur, fn ($q) => $q->where('currency_id', $cur->id))
+            ->where('currency_id', $cur->id)
             ->with(['currency', 'fund', 'related'])
             ->orderBy('occurred_on')->orderBy('id')  // بنفس اليوم حسب ترتيب الإضافة (10/12/2026)
             ->get();
 
-        // نقطة المطابقة (6/12/2026): بدون فلتر، الحركات بعد المطابقة فوق حسب وقت الإدخال، وتحت الخط الدفتر لحد المطابقة.
-        $cps = [];
-        foreach ($snapshot['currencies'] as $c) {
-            if ($cp = DrawerCheckpoint::get($method->id, $c->code)) {
-                $cps[$c->id] = DrawerCheckpoint::effective($method->id, $c->id, $cp);
-            }
-        }
-        $split = $cps && ! $from && ! $to && (! $cur || isset($cps[$cur->id]));
-        $fresh = [];
-        if ($split) {
-            $isNew = fn ($e) => isset($cps[$e->currency_id]) && $e->id > $cps[$e->currency_id]['entry_id'];
-            $fresh = $entries->filter($isNew)->sortByDesc('id')->values()->all();
-            $entries = $entries->reject($isNew)->values();
-        }
+        $match = DrawerCheckpoint::get($method->id, $cur->code);
+        $line = DrawerCheckpoint::line($entries, DrawerCheckpoint::stop($method->id, $cur->code));
+        // «راجع الحركات» من نافذة المطابقة: بس اللي انضاف أو انعدّل بعد آخر مطابقة، حسب وقت الإدخال.
+        $review = $request->boolean('new') && $match;
+        $sinceMatch = $match ? $entries->where('id', '>', $match['entry_id'])->count() : 0;
 
         $running = [];
         $rows = [];
@@ -190,24 +190,13 @@ class BalanceController extends Controller
             $r['text'] = \App\Support\LedgerText::for($r['entry']);
         }
         unset($r);
-        // صرف بين عملتين بنفس العملية: وسم «صرف» عشان العملتين لازم يتطابقوا مع بعض (7/12/2026).
-        $fxGroups = $fresh ? LedgerEntry::query()->whereIn('group_id', collect($fresh)->pluck('group_id')->filter()->unique())
-            ->selectRaw('group_id, COUNT(DISTINCT currency_id) as n')->groupBy('group_id')->having('n', '>', 1)->pluck('group_id')->all() : [];
-        $freshRows = array_map(fn ($e) => ['entry' => $e, 'text' => \App\Support\LedgerText::for($e), 'fx' => in_array($e->group_id, $fxGroups, true)], $fresh);
-
-        // حالة كل عملة: آخر مطابقة + مجموع الجديد = رصيد النظام هلقيت.
-        $recon = [];
-        foreach ($snapshot['currencies'] as $c) {
-            $cp = $cps[$c->id] ?? null;
-            $now = (float) (collect($cards)->firstWhere('currency.id', $c->id)['amount'] ?? 0);
-            if (! $cp && abs($now) < 0.005) {
-                continue;
-            }
-            $add = $cp ? (float) LedgerEntry::query()->where('payment_method_id', $method->id)->where('currency_id', $c->id)
-                ->where('id', '>', $cp['entry_id'])->sum('amount') : 0.0;
-            $recon[] = ['currency' => $c, 'cp' => $cp, 'at' => $cp ? DrawerCheckpoint::at($cp) : null,
-                'new' => DrawerCheckpoint::newCount($method->id, $c->id, $cp), 'was' => $cp['bal'] ?? 0.0, 'add' => $add, 'now' => $now];
+        $rows = array_reverse($rows);
+        if ($review) {
+            $rows = collect($rows)->filter(fn ($r) => $r['entry']->id > $match['entry_id'])->sortByDesc(fn ($r) => $r['entry']->id)->values()->all();
         }
+        // صرف بين عملتين بنفس العملية: وسم «صرف» لأنه بيغيّر رصيد عملتين (7/12/2026).
+        $fxGroups = LedgerEntry::query()->whereIn('group_id', $entries->pluck('group_id')->filter()->unique()->values())
+            ->selectRaw('group_id, COUNT(DISTINCT currency_id) as n')->groupBy('group_id')->having('n', '>', 1)->pluck('group_id')->all();
 
         $wizard = $this->wizardData($this->methodCards($snapshot, $funds), $snapshot);
 
@@ -217,19 +206,19 @@ class BalanceController extends Controller
             'funds' => $snapshot['funds'],
             'cards' => $cards,
             'places' => $places,
-            'rows' => array_reverse($rows),
+            'rows' => $rows,
             'opening' => $opening,
             'currencies' => $snapshot['currencies'],
             'cur' => $cur,
             'from' => $from,
             'to' => $to,
             'wizard' => $wizard,
-            'recon' => $recon,
-            'split' => $split,
-            'freshRows' => $freshRows,
-            'statement' => DrawerCheckpoint::hasStatement($method->slug),
-            // الحركة اللي عليها «وقفت هون» لكل عملة: بتضل واضحة تحت الخط.
-            'stopIds' => $split ? collect($cps)->filter(fn ($cp, $cid) => $cp['kind'] === 'stop' && (! $cur || $cur->id === $cid))->pluck('entry_id')->all() : [],
+            'match' => $match,
+            'sinceMatch' => $sinceMatch,
+            'review' => $review,
+            'line' => $line,
+            'reversedIds' => $entries->pluck('reverses_entry_id')->filter()->flip()->all(),
+            'fxGroups' => $fxGroups,
         ]);
     }
 
@@ -277,18 +266,19 @@ class BalanceController extends Controller
     }
 
     /**
-     * «⚑ وقفت هون» (10/12/2026): م. محمد بيختار آخر حركة ضافها من كشف المزود. بتنحفظ مكان نقطة المطابقة
-     * لعملة الحركة، والخط بيصير «وقفت هون» لحد ما يطابق أو يحط غيره.
+     * «⚑ وقفت هون» لكل عملة بكل درج (28/12/2026): م. محمد بيختار آخر حركة وصل عندها. محفوظة لحال عن المطابقة،
+     * فما وحدة بتمسح الثانية، وعلامة عملة ما بتلمس عملة ثانية.
      */
     public function stop(Request $request, PaymentMethod $method)
     {
-        abort_unless(DrawerCheckpoint::hasStatement($method->slug), 404);
         $data = $request->validate(['entry_id' => ['required', 'integer']]);
         $entry = LedgerEntry::query()->where('payment_method_id', $method->id)->with('currency')->findOrFail($data['entry_id']);
-        DrawerCheckpoint::put($method->id, $entry->currency->code, $entry->id,
-            DrawerCheckpoint::balanceUpTo($method->id, $entry->currency_id, $entry->id), 'stop');
+        if ($entry->is_reversal || LedgerEntry::query()->where('reverses_entry_id', $entry->id)->exists()) {
+            return back()->with('error', 'هالحركة ملغاة، اختار حركة قائمة.');
+        }
+        DrawerCheckpoint::putStop($method->id, $entry->currency->code, $entry);
 
-        return back()->with('success', 'تمام، الخط عند هالحركة.');
+        return back()->with('success', 'تمام، وقفت ال'.DrawerPlaces::curName($entry->currency->code, $entry->currency->name).' عند هالحركة.');
     }
 
     /**

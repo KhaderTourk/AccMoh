@@ -144,7 +144,11 @@ class CashPaymentService
             $data['party_type'] = $data['party_type'] ?? $this->partyKey($payment);
             $data['party_id'] = $data['party_id'] ?? $payment->party_id;
 
-            return $this->record($data);
+            $new = $this->record($data);
+            // «وقفت هون» على الحركة المعدّلة بتضل عليها (28/12/2026)
+            \App\Support\DrawerCheckpoint::follow($payment->ledger_group_id, $new->ledger_group_id);
+
+            return $new;
         });
     }
 

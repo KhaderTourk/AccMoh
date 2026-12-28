@@ -15,7 +15,7 @@
             <p class="rc-sub" id="rgSub"></p>
             <div class="rc-res no" id="rgWarn"></div>
             <button type="button" class="rg-opt on" data-pick="nodrawer"><b>✓ كان محسوب بالمطابقة، سجّلها بدون درج</b><small>رصيده بيتعدّل، والدرج ما بيتغيّر.</small></button>
-            <button type="button" class="rg-opt" data-pick="drawer"><b id="rgDrawerT"></b><small>بتنضاف على الدرج وبتطلع فوق خط المطابقة.</small></button>
+            <button type="button" class="rg-opt" data-pick="drawer"><b id="rgDrawerT"></b><small>بتنضاف على الدرج وبتنعد من الحركات الجديدة.</small></button>
         </div>
         <div class="tw-foot">
             <button type="button" class="tw-back" data-rg="cancel">رجوع</button>

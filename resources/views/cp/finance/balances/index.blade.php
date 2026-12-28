@@ -54,24 +54,26 @@
                 <a class="bl-main" href="{{ route('cp.balances.show', ['method' => $card['method']->id]) }}">
                     <span class="bl-name">{{ $card['method']->name }}</span>
                     <b class="bl-money {{ $card['ils'] < 0 ? 'due' : '' }}">{{ $n($card['ils']) }}</b>
-                    {{-- وين وقفت بالمطابقة، لكل عملة لحال (7/12/2026) --}}
-                    @if(count($card['recon']))
-                        <span class="rc-chips">
-                            @foreach($card['recon'] as $rc)
-                                <i class="{{ ! $rc['at'] ? 'none' : ($rc['new'] ? 'new' : 'ok') }}">{{ $rc['name'] }} {{ ! $rc['at'] ? 'لسا ما طابقته' : ($rc['new'] ? $rc['new'].' جديدة' : ($rc['stop'] ? '⚑ وقفت' : '✓ '.$rc['at']->format('j/n'))) }}</i>
-                            @endforeach
-                        </span>
-                    @endif
-                    <span class="bl-curs">
-                        @foreach($card['currencies'] as $c)
-                            <span class="bl-cur {{ $c['zero'] ? 'zero' : '' }}"><span>{{ $c['name'] }} {{ $c['symbol'] }}</span><b class="bl-money {{ $c['negative'] ? 'due' : '' }}" dir="ltr">{{ $c['label'] }}</b></span>
-                        @endforeach
-                    </span>
                     @if($total > 0)
                         @php $pct = max(0, min(100, round($card['ils'] / $total * 100))); @endphp
                         <span class="bl-share" title="حصته من المجموع"><span class="bl-bar"><i style="width: {{ $pct }}%"></i></span><span dir="ltr">{{ $pct }}%</span></span>
                     @endif
                 </a>
+                {{-- كل عملة زي صندوق لحاله (28/12/2026): رصيدها، ووين وقفت، ومتى طابقت. --}}
+                <div class="rc-boxes">
+                    @foreach($card['currencies'] as $c)
+                        <a class="rc-box {{ $c['zero'] ? 'zero' : '' }}" href="{{ route('cp.balances.show', ['method' => $card['method']->id, 'cur' => $c['code']]) }}">
+                            <span class="rc-boxh"><span>{{ $c['name'] }}</span><b class="bl-money {{ $c['negative'] ? 'due' : '' }}" dir="ltr">{{ $c['symbol'] }} {{ $c['label'] }}</b></span>
+                            @if($c['used'] && (! $c['zero'] || $c['line'] || $c['match']))
+                                <span class="rc-chips">
+                                    <i class="{{ $c['line'] ? 'at' : 'none' }}">⚑ {{ $c['line'] ? 'وقفت'.($c['line']['date'] ? ' '.\Illuminate\Support\Carbon::parse($c['line']['date'])->format('j/n') : '') : 'لسا ما وقفت' }}</i>
+                                    @if($c['line'] && $c['line']['new'])<i class="new">{{ $c['line']['new'] }} جديدة</i>@endif
+                                    @if($c['match'])<i class="ok">✓ طابقت {{ $c['match']->format('j/n') }}</i>@else<i class="none">لسا ما طابقت</i>@endif
+                                </span>
+                            @endif
+                        </a>
+                    @endforeach
+                </div>
                 <button type="button" class="cl-more" aria-label="خيارات {{ $card['method']->name }}">⋯</button>
                 <div class="cl-menu" hidden>
                     <button type="button" data-settle="{{ $card['method']->id }}" data-name="{{ $card['method']->name }}">تسوية رصيد</button>

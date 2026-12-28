@@ -5,19 +5,22 @@ namespace App\Support;
 use App\Models\AppSetting;
 use App\Models\Currency;
 use App\Models\LedgerEntry;
+use App\Models\PaymentMethod;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 
 /**
- * نقطة مطابقة الدرج «طابق الرصيد»، لكل عملة بكل درج لحال (قرار م. محمد 6/12 و7/12/2026، صورة المطابقة نسخة 3).
- * بتنحفظ بإعدادات النظام كـJSON: آخر قيد كان موجود وقت المطابقة، ووقتها، ورصيد العملة.
- * «بعد المطابقة» = أي قيد بنفس العملة رقمه أكبر من آخر قيد، يعني حسب وقت الإدخال مش تاريخ الحركة،
- * فالدفعة بتاريخ قديم والتعديل والحذف (قيد عكسي جديد) كلهم بيطلعوا فوق الخط.
- * المطابقة القديمة للدرج كله (نسخة 2، مفتاح بدون عملة) بتنقرا لكل عملة لحد ما تنطابق من جديد.
+ * نقطتين لكل عملة بكل درج، وكل وحدة محفوظة لحالها (صورة drawer-stop-currency v1، معتمدة 28/12/2026):
  *
- * «وقفت هون» (10/12/2026، صورة drawer-last-move v1): نفس المفتاح بنوع stop. م. محمد بيحطه بإيده على حركة
- * بالأدراج اللي إلها كشف (بنك فلسطين، بال باي، جوال باي) بدون فحص رصيد. خط واحد بس: آخر واحد بيغلب.
+ * 1) المطابقة «طابقت»: مفتاح drawer_checkpoint.{درج}.{عملة}. آخر قيد كان موجود وقت المطابقة، ووقتها، ورصيد العملة.
+ *    «بعد المطابقة» = قيد رقمه أكبر، يعني حسب وقت الإدخال مش تاريخ الحركة.
+ * 2) «وقفت هون»: مفتاح drawer_stop.{درج}.{عملة}. الحركة اللي م. محمد اختارها، وآخر قيد كان موجود وقتها.
+ *    الخط بيجي فوق هالحركة بالزبط بترتيب الدفتر (التاريخ وبعده وقت الإضافة).
  *
- * @phpstan-type Cp array{entry_id: int, at: string, bal: float, kind: string}
+ * قراءة القديم بدون ترحيل: مطابقة الدرج كله (بدون عملة، 6/12)، و«وقفت هون» اللي كانت بنفس مفتاح المطابقة (kind=stop، 10/12).
+ *
+ * @phpstan-type Match array{entry_id: int, at: string, bal: float}
+ * @phpstan-type Stop array{entry_id: int, last_id: int, at: string}
  */
 class DrawerCheckpoint
 {
@@ -29,82 +32,136 @@ class DrawerCheckpoint
         return 'drawer_checkpoint.'.$methodId.($code ? '.'.$code : '');
     }
 
-    /** @return Cp|null */
+    public static function stopKey(int $methodId, string $code): string
+    {
+        return 'drawer_stop.'.$methodId.'.'.$code;
+    }
+
+    /** @return array<string, mixed>|null */
+    protected static function read(string $key): ?array
+    {
+        $v = json_decode((string) AppSetting::get($key), true);
+
+        return is_array($v) && isset($v['entry_id'], $v['at']) ? $v : null;
+    }
+
+    /** آخر مطابقة للعملة. @return Match|null */
     public static function get(int $methodId, string $code): ?array
     {
-        $raw = AppSetting::get(self::key($methodId, $code));
-        $cp = $raw ? json_decode($raw, true) : null;
-        if (is_array($cp) && isset($cp['entry_id'], $cp['at'])) {
-            return ['entry_id' => (int) $cp['entry_id'], 'at' => $cp['at'], 'bal' => (float) ($cp['bal'] ?? 0), 'kind' => ($cp['kind'] ?? 'match') === 'stop' ? 'stop' : 'match'];
+        $cp = self::read(self::key($methodId, $code));
+        if ($cp && ($cp['kind'] ?? 'match') !== 'stop') {
+            return ['entry_id' => (int) $cp['entry_id'], 'at' => $cp['at'], 'bal' => (float) ($cp['bal'] ?? 0)];
         }
         // نسخة 2: مطابقة للدرج كله
-        $raw = AppSetting::get(self::key($methodId));
-        $old = $raw ? json_decode($raw, true) : null;
-        if (is_array($old) && isset($old['entry_id'], $old['at']) && array_key_exists($code, (array) ($old['bal'] ?? []))) {
-            return ['entry_id' => (int) $old['entry_id'], 'at' => $old['at'], 'bal' => (float) $old['bal'][$code], 'kind' => 'match'];
+        $old = self::read(self::key($methodId));
+        if ($old && array_key_exists($code, (array) ($old['bal'] ?? []))) {
+            return ['entry_id' => (int) $old['entry_id'], 'at' => $old['at'], 'bal' => (float) $old['bal'][$code]];
         }
 
         return null;
     }
 
-    public static function put(int $methodId, string $code, int $entryId, float $bal, string $kind = 'match'): void
+    public static function put(int $methodId, string $code, int $entryId, float $bal): void
     {
+        // علامة «وقفت هون» قديمة بنفس المفتاح: بننقلها لمفتاحها قبل ما المطابقة تكتب مكانها.
+        if ($stop = self::stop($methodId, $code)) {
+            self::writeStop($methodId, $code, $stop);
+        }
         AppSetting::put(self::key($methodId, $code), json_encode([
             'entry_id' => $entryId,
             'at' => now()->toIso8601String(),
             'bal' => round($bal, 2),
-            'kind' => $kind,
         ], JSON_UNESCAPED_UNICODE));
     }
 
-    /** الأدراج اللي إلها كشف من المزود: فيها «وقفت هون» ووقت الإضافة. النقدي لا. */
-    public static function hasStatement(?string $slug): bool
+    /** علامة «وقفت هون» للعملة. @return Stop|null */
+    public static function stop(int $methodId, string $code): ?array
     {
-        return in_array($slug, ['bank', 'palpay', 'jawwal_pay'], true);
+        $s = self::read(self::stopKey($methodId, $code));
+        if (! $s) {
+            $s = self::read(self::key($methodId, $code));
+            if (($s['kind'] ?? '') !== 'stop') {
+                return null;
+            }
+        }
+
+        return ['entry_id' => (int) $s['entry_id'], 'last_id' => (int) ($s['last_id'] ?? $s['entry_id']), 'at' => $s['at']];
     }
 
-    /** مجموع الدرج بهالعملة لحد قيد معيّن (حسب ترتيب الإدخال). */
-    public static function balanceUpTo(int $methodId, int $currencyId, int $entryId): float
+    public static function putStop(int $methodId, string $code, LedgerEntry $entry): void
     {
-        return round((float) LedgerEntry::query()->where('payment_method_id', $methodId)->where('currency_id', $currencyId)
-            ->where('id', '<=', $entryId)->sum('amount'), 2);
+        self::writeStop($methodId, $code, [
+            'entry_id' => $entry->id,
+            'last_id' => (int) LedgerEntry::query()->where('payment_method_id', $methodId)->where('currency_id', $entry->currency_id)->max('id'),
+            'at' => now()->toIso8601String(),
+        ]);
+    }
+
+    /** @param  Stop  $stop */
+    protected static function writeStop(int $methodId, string $code, array $stop): void
+    {
+        AppSetting::put(self::stopKey($methodId, $code), json_encode($stop));
+    }
+
+    /** تعديل الحركة اللي عليها العلامة بيعمل قيد جديد مكانها: العلامة بتنتقل معه إذا ضل بنفس الدرج والعملة. */
+    public static function follow(string $oldGroup, string $newGroup): void
+    {
+        $new = LedgerEntry::query()->where('group_id', $newGroup)->where('is_reversal', false)->with('currency')->get();
+        foreach (LedgerEntry::query()->where('group_id', $oldGroup)->where('is_reversal', false)->with('currency')->get() as $old) {
+            $stop = self::stop((int) $old->payment_method_id, $old->currency->code);
+            $to = $new->first(fn ($e) => $e->payment_method_id === $old->payment_method_id && $e->currency_id === $old->currency_id);
+            if ($stop && $to && $stop['entry_id'] === $old->id) {
+                self::writeStop((int) $old->payment_method_id, $old->currency->code, ['entry_id' => $to->id] + $stop);
+            }
+        }
     }
 
     /**
-     * «وقفت هون» على حركة انلغت أو انعدّلت: الخط بينزل لآخر حركة قبلها لسا قائمة.
-     * المطابقة («طابقت هون») ما بتتحرك لأنها رصيد اتفحص بوقته.
+     * وين الخط، وشو الجديد بعده. $entries = كل قيود الدرج بهالعملة.
+     * الحركة اللي عليها العلامة إذا انحذفت، الخط بينزل للي قبلها بالدفتر.
+     * above: قيود فوق الخط. late: انضافت بعد العلامة بس تاريخها أقدم، فمكانها تحت الخط.
+     * new: عدد الجديد، بدون الحركة اللي انضافت وانلغت بعد العلامة لأن ما إلها أثر.
      *
-     * @param  Cp  $cp
-     * @return Cp
+     * @param  Stop|null  $stop
+     * @return array{id: int, date: ?string, above: array<int, true>, late: array<int, true>, new: int}|null
      */
-    public static function effective(int $methodId, int $currencyId, array $cp): array
+    public static function line(Collection $entries, ?array $stop): ?array
     {
-        if ($cp['kind'] !== 'stop') {
-            return $cp;
+        if (! $stop) {
+            return null;
         }
-        $id = $cp['entry_id'];
-        while ($id > 0 && LedgerEntry::query()->where('reverses_entry_id', $id)->exists()) {
-            $id = (int) LedgerEntry::query()->where('payment_method_id', $methodId)->where('currency_id', $currencyId)
-                ->where('id', '<', $id)->where('is_reversal', false)->max('id');
+        $day = fn ($e) => substr((string) ($e->occurred_on instanceof \DateTimeInterface ? $e->occurred_on->format('Y-m-d') : $e->occurred_on), 0, 10);
+        $sorted = $entries->sortBy([fn ($a, $b) => [$day($a), $a->id] <=> [$day($b), $b->id]])->values();
+        $reversed = $sorted->pluck('reverses_entry_id')->filter()->flip();
+        $i = $sorted->search(fn ($e) => (int) $e->id === $stop['entry_id']);
+        if ($i === false) {
+            return null;
         }
-        if ($id !== $cp['entry_id']) {
-            $cp['entry_id'] = $id;
-            $cp['bal'] = self::balanceUpTo($methodId, $currencyId, $id);
+        while ($i >= 0 && ($reversed->has($sorted[$i]->id) || $sorted[$i]->reverses_entry_id)) {
+            $i--;
+        }
+        $above = $late = [];
+        foreach ($sorted as $k => $e) {
+            if ($k > $i) {
+                $above[(int) $e->id] = true;
+            } elseif ($k < $i && $e->id > $stop['last_id']) {
+                $late[(int) $e->id] = true;
+            }
+        }
+        $fresh = $above + $late;
+        $n = count($fresh);
+        foreach ($sorted as $e) {
+            if ($e->reverses_entry_id && isset($fresh[(int) $e->id], $fresh[(int) $e->reverses_entry_id])) {
+                $n -= 2;
+            }
         }
 
-        return $cp;
+        return ['id' => $i >= 0 ? (int) $sorted[$i]->id : 0, 'date' => $i >= 0 ? $day($sorted[$i]) : null, 'above' => $above, 'late' => $late, 'new' => $n];
     }
 
     public static function at(array $cp): Carbon
     {
         return Carbon::parse($cp['at'])->timezone(self::TZ);
-    }
-
-    /** عدد القيود بهالعملة اللي انضافت على الدرج بعد آخر مطابقة إلها. */
-    public static function newCount(int $methodId, int $currencyId, ?array $cp): int
-    {
-        return $cp ? LedgerEntry::query()->where('payment_method_id', $methodId)->where('currency_id', $currencyId)
-            ->where('id', '>', $cp['entry_id'])->count() : 0;
     }
 
     /**
@@ -114,28 +171,13 @@ class DrawerCheckpoint
      */
     public static function dates(): array
     {
-        $codes = Currency::query()->pluck('id', 'code');
+        $codes = Currency::query()->pluck('code', 'id');
         $out = [];
-        $rows = AppSetting::query()->where('key', 'like', 'drawer_checkpoint.%')->pluck('value', 'key');
-        foreach ($rows as $key => $value) {
-            $parts = explode('.', substr($key, strlen('drawer_checkpoint.')));
-            $cp = json_decode((string) $value, true);
-            // «وقفت هون» مش مطابقة رصيد، فما بتعمل تنبيه الدفعة بتاريخ أقدم.
-            if (! is_array($cp) || empty($cp['at']) || ($cp['kind'] ?? 'match') === 'stop') {
-                continue;
-            }
-            $d = Carbon::parse($cp['at'])->timezone(self::TZ);
-            $item = ['date' => $d->toDateString(), 'label' => $d->format('j/n/Y')];
-            $method = (int) $parts[0];
-            if (isset($parts[1])) {
-                if (isset($codes[$parts[1]])) {
-                    $out[$method][(int) $codes[$parts[1]]] = $item;
-                }
-            } else {
-                foreach (array_keys((array) ($cp['bal'] ?? [])) as $code) {
-                    if (isset($codes[$code]) && ! isset($rows[self::key($method, $code)])) {
-                        $out[$method][(int) $codes[$code]] = $item;
-                    }
+        foreach (PaymentMethod::query()->pluck('id') as $method) {
+            foreach ($codes as $id => $code) {
+                if ($cp = self::get((int) $method, $code)) {
+                    $d = self::at($cp);
+                    $out[(int) $method][(int) $id] = ['date' => $d->toDateString(), 'label' => $d->format('j/n/Y')];
                 }
             }
         }

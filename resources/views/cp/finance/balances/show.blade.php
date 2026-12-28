@@ -36,10 +36,10 @@
         <div class="bl-hmore">
             <button type="button" class="bl-hdots" id="blDots" aria-label="خيارات {{ $method->name }}" aria-haspopup="menu">⋯</button>
             <div class="cl-menu" id="blDotsMenu" hidden>
-                <button type="button" data-settle="{{ $method->id }}" data-name="{{ $method->name }}">تسوية رصيد</button>
+                <button type="button" data-settle="{{ $method->id }}" data-code="{{ $cur->code }}" data-name="{{ $method->name }}">تسوية رصيد</button>
             </div>
         </div>
-        <button type="button" class="rc-btn" id="rcOpen">✓ طابق<span> الرصيد</span></button>
+        <button type="button" class="rc-btn" id="rcOpen">✓ طابق ال{{ \App\Support\DrawerPlaces::curName($cur->code, $cur->name) }}</button>
         @include('cp.partials.transfer-wizard', ['wizard' => $wizard, 'wizardFrom' => ['id' => $method->id, 'name' => $method->name]])
     </div>
 
@@ -50,44 +50,26 @@
         </div>
         <div class="bl-rates">
             @foreach($cards as $card)
-                <div class="bl-rx bl-cb {{ abs($card['amount']) < 0.005 ? 'zero' : '' }}">
+                <a class="bl-rx bl-cb rc-tab {{ abs($card['amount']) < 0.005 ? 'zero' : '' }} {{ $card['currency']->id === $cur->id ? 'on' : '' }}" href="{{ $q(['cur' => $card['currency']->code]) }}" @if($card['currency']->id === $cur->id) aria-current="true" @endif>
                     <span class="bl-rl">{{ \App\Support\DrawerPlaces::curName($card['currency']->code, $card['currency']->name) }} {{ $card['currency']->symbol }}</span>
                     <b class="bl-money {{ $card['amount'] < 0 ? 'due' : '' }}" dir="ltr">{{ $num($card['amount']) }}</b>
-                </div>
+                </a>
             @endforeach
         </div>
     </div>
 
-    {{-- حالة المطابقة لكل عملة لحال (صورة نسخة 3، 7/12/2026): وين وقفت، وآخر مطابقة + الجديد = النظام هلقيت. --}}
+    {{-- العملة المفتوحة زي صندوق لحاله (صورة drawer-stop-currency v1، معتمدة 28/12/2026): وين وقفت، ومتى طابقت. --}}
     @php
-        $rcSym = fn ($c, $v) => ((float) $v < 0 ? '−' : '').$c->symbol.' '.number_format(abs((float) $v), 2);
-        $rcCurName = fn ($c) => \App\Support\DrawerPlaces::curName($c->code, $c->name);
-        $rcTime = fn ($t) => $t->format('j/n/Y').'، '.$t->format('g:i').' '.($t->format('A') === 'AM' ? 'ص' : 'م');
-    // وقت الإضافة الفعلي (10/12/2026): «انضافت 9/12 · 9:01 ص» بالأدراج اللي إلها كشف.
-    $addedAt = function ($e) { $t = $e->created_at?->copy()->timezone(\App\Support\DrawerCheckpoint::TZ); return $t ? 'انضافت '.$t->format('j/n').' · '.$t->format('g:i').' '.($t->format('A') === 'AM' ? 'ص' : 'م') : null; };
-    $todayStr = now(\App\Support\DrawerCheckpoint::TZ)->toDateString();
-    $future = fn ($e) => $e->occurred_on->toDateString() > $todayStr;
-    $stopAny = count($stopIds) > 0;
+        $curName = \App\Support\DrawerPlaces::curName($cur->code, $cur->name);
+        $rcSym = fn ($v) => ((float) $v < 0 ? '−' : '').$cur->symbol.' '.number_format(abs((float) $v), 2);
+        $addedAt = function ($e) { $t = $e->created_at?->copy()->timezone(\App\Support\DrawerCheckpoint::TZ); return $t ? 'انضافت '.$t->format('j/n').' · '.$t->format('g:i').' '.($t->format('A') === 'AM' ? 'ص' : 'م') : null; };
+        $todayStr = now(\App\Support\DrawerCheckpoint::TZ)->toDateString();
+        $future = fn ($e) => $e->occurred_on->toDateString() > $todayStr;
     @endphp
-    @if(count($recon))
-        <div class="rc-cur">
-            @foreach($recon as $rr)
-                <div class="rc-crow {{ ! $rr['cp'] ? 'none' : ($rr['new'] ? 'new' : 'ok') }}">
-                    <b>{{ $rcCurName($rr['currency']) }}</b>
-                    <div>
-                        @if(! $rr['cp'])
-                            <span>لسا ما طابقته</span><small>رصيده <bdi dir="ltr">{{ $rcSym($rr['currency'], $rr['now']) }}</bdi></small>
-                        @elseif($rr['new'])
-                            <span>{{ $rr['new'] === 1 ? 'حركة وحدة' : $rr['new'].' حركات' }} من {{ $rr['cp']['kind'] === 'stop' ? 'ما وقفت' : 'آخر مطابقة' }}</span>
-                            <small>{{ $rr['cp']['kind'] === 'stop' ? 'وقفت' : 'آخر مطابقة' }} {{ $rcTime($rr['at']) }} · <bdi dir="ltr">{{ $rcSym($rr['currency'], $rr['was']) }} {{ $rr['add'] < 0 ? '−' : '+' }} {{ number_format(abs($rr['add']), 2) }} = {{ $rcSym($rr['currency'], $rr['now']) }}</bdi></small>
-                        @else
-                            <span>{{ $rr['cp']['kind'] === 'stop' ? '⚑ وقفت عند آخر حركة' : '✓ مطابق' }}</span><small>{{ $rr['cp']['kind'] === 'stop' ? 'وقفت' : 'آخر مطابقة' }} {{ $rcTime($rr['at']) }} · <bdi dir="ltr">{{ $rcSym($rr['currency'], $rr['now']) }}</bdi></small>
-                        @endif
-                    </div>
-                </div>
-            @endforeach
-        </div>
-    @endif
+    <div class="rc-now">
+        <div><b>⚑ {{ $line ? 'وقفت' : 'لسا ما وقفت' }}</b> <span>@if($line){{ $line['date'] ? 'عند حركة '.\Illuminate\Support\Carbon::parse($line['date'])->format('j/n').' · ' : '' }}{{ $line['new'] ? $line['new'].' جديدة بعدها' : 'ما في جديد بعدها' }}@else اختار «وقفت هون» من ⋯ جنب الحركة@endif</span></div>
+        <div>@if($match)<b class="ok">✓ طابقت</b> <span>{{ \App\Support\DrawerCheckpoint::at($match)->format('j/n/Y') }} · <bdi dir="ltr">{{ $rcSym($match['bal']) }}</bdi></span>@else<b>لسا ما طابقت</b>@endif</div>
+    </div>
 
     <section class="bl-sec">
         <div class="bl-sh">
@@ -150,12 +132,8 @@
 
     <section class="bl-sec bl-led">
         <div class="bl-sh bl-ledh">
-            <h2>الحركات</h2>
+            <h2>حركات ال{{ $curName }}</h2>
             <div class="bl-ledf">
-                <div class="bl-seg2" data-soft="cur">
-                    <a href="{{ $q(['cur' => null]) }}" class="{{ $cur ? '' : 'on' }}">الكل</a>
-                    @foreach($currencies as $c)<a href="{{ $q(['cur' => $c->code]) }}" class="{{ $cur?->id === $c->id ? 'on' : '' }}">{{ \App\Support\DrawerPlaces::curName($c->code, $c->name) }}</a>@endforeach
-                </div>
                 @include('cp.partials.period-filter')
             </div>
         </div>
@@ -165,65 +143,39 @@
             <p class="bl-open">رصيد سابق: @foreach($opening as $cid => $v)<span dir="ltr">{{ $fmt($currencies->firstWhere('id', $cid), $v) }}</span>@if(!$loop->last)، @endif @endforeach</p>
         @endif
 
-        @if($split)
-            @if(count($freshRows))
-                <div class="rc-sh" id="rcFresh"><b>{{ $cur ? $rcCurName($cur).': ' : '' }}انضافت أو انعدّلت بعد {{ $stopAny && $cur ? 'ما وقفت' : 'آخر مطابقة' }}</b><span>حسب وقت الإدخال</span></div>
-                @foreach($freshRows as $r)
-                    @php
-                        $e = $r['entry'];
-                        $in = (float) $e->amount > 0;
-                        $added = $e->created_at?->copy()->timezone(\App\Support\DrawerCheckpoint::TZ);
-                        $late = $added && $e->occurred_on->toDateString() !== $added->toDateString();
-                    @endphp
-                    <div class="bl-lrow rc-new {{ $statement ? 'st' : '' }}">
-                        <span class="bl-ldesc">{{ $r['text'] }}@if($r['fx'])<i class="rc-tag">صرف</i>@endif @if($e->is_reversal)<i class="rc-tag e">إلغاء أو تعديل</i>@endif @if($future($e))<i class="rc-tag p">تاريخ بالمستقبل</i>@elseif($late && ! $e->is_reversal)<i class="rc-tag p">تاريخها {{ $e->occurred_on->format('j/n') }}</i>@endif
-                            <small>{{ $e->is_reversal ? 'عكس حركة' : 'الحركة' }} بتاريخ {{ $e->occurred_on->format('j/n/Y') }}@if($e->notes) · {{ $e->notes }}@endif</small></span>
-                        <span class="bl-lamt {{ $in ? 'in' : '' }}" dir="ltr">{{ $in ? '+' : '−' }}{{ $e->currency->format(abs((float) $e->amount)) }}</span>
-                        <span class="bl-lafter">@if($statement){{ $addedAt($e) ?? '—' }}@else<em>انضافت </em><span>{{ $added ? ($added->isToday() ? 'اليوم '.$added->format('g:i') : $added->format('j/n/Y')) : '—' }}</span>@endif</span>
-                        @if($statement)<button type="button" class="rc-dots" data-stop="{{ $e->id }}" aria-label="خيارات الحركة">⋯</button>@endif
-                    </div>
-                @endforeach
-            @endif
-            @if($cur)
-                @php $rr = collect($recon)->firstWhere('currency.id', $cur->id); @endphp
-                @if($rr['cp']['kind'] === 'stop')
-                    <div class="rc-line stop">⚑ وقفت هون · بعدها <bdi dir="ltr">{{ $rcSym($cur, $rr['was']) }}</bdi></div>
-                @else
-                    <div class="rc-line">✓ طابقت ال{{ $rcCurName($cur) }} هون · {{ $rr['at']->format('j/n/Y') }} · <bdi dir="ltr">{{ $rcSym($cur, $rr['was']) }}</bdi></div>
-                @endif
-            @else
-                <div class="rc-line {{ collect($recon)->filter(fn ($x) => $x['cp'])->every(fn ($x) => $x['cp']['kind'] === 'stop') ? 'stop' : '' }}">{{ collect($recon)->contains(fn ($x) => ($x['cp']['kind'] ?? '') === 'stop') ? 'آخر نقطة' : '✓ آخر مطابقة' }}@foreach(collect($recon)->filter(fn ($x) => $x['cp']) as $rr) · {{ $rcCurName($rr['currency']) }} {{ $rr['cp']['kind'] === 'stop' ? '⚑ وقفت' : '✓ '.$rr['at']->format('j/n') }}@endforeach</div>
-            @endif
+        @if($review)
+            <div class="rc-sh" id="rcFresh"><b>{{ $curName }}: انضافت أو انعدّلت بعد آخر مطابقة</b><a href="{{ $q([]) }}">كل الحركات</a></div>
         @endif
         @if(count($rows))
-            <div class="{{ $split && ! $stopAny ? 'rc-old' : '' }}">
-            <div class="bl-lrow bl-lhead {{ $statement ? 'st' : '' }}"><span>البيان</span><span>المبلغ</span><span>الرصيد بعدها</span>@if($statement)<span></span>@endif</div>
+            <div class="bl-lrow bl-lhead st"><span>البيان</span><span>المبلغ</span><span>الرصيد بعدها</span><span></span></div>
             @php $lastDay = null; @endphp
             @foreach($rows as $r)
                 @php
                     $e = $r['entry'];
                     $day = $e->occurred_on->toDateString();
                     $in = (float) $e->amount > 0;
+                    $isStop = ! $review && $line && $line['id'] === $e->id;
+                    $late = ! $review && $line && isset($line['late'][$e->id]);
+                    $dim = ! $review && $line && ! $isStop && ! $late && ! isset($line['above'][$e->id]);
+                    $dead = $e->is_reversal || isset($reversedIds[$e->id]);
                 @endphp
-                @if($day !== $lastDay)
+                @if($isStop)<div class="rc-line stop">⚑ وقفت هون</div>@endif
+                @if(! $review && ($day !== $lastDay || $isStop))
                     <div class="bl-lday">{{ $dayLabel($e->occurred_on) }}</div>
                     @php $lastDay = $day; @endphp
                 @endif
-                @php $isStop = in_array($e->id, $stopIds, true); @endphp
-                <div class="bl-lrow {{ $statement ? 'st' : '' }} {{ $isStop ? 'rc-stop' : ($stopAny ? 'rc-dim' : '') }}">
-                    <span class="bl-ldesc">{{ $r['text'] }}@if($future($e))<i class="rc-tag p">تاريخ بالمستقبل</i>@endif @php($fxNote = \App\Support\FxLabel::drawerNote($e->related))@if($fxNote)<small>{{ $fxNote }}</small>@endif @if($e->notes)<small>{{ $e->notes }}</small>@endif @if($statement && ($ad = $addedAt($e)))<small>{{ $ad }}</small>@endif</span>
+                <div class="bl-lrow st {{ $isStop ? 'rc-stop' : ($dim ? 'rc-dim' : '') }}">
+                    <span class="bl-ldesc">{{ $r['text'] }}@if($review && in_array($e->group_id, $fxGroups, true))<i class="rc-tag">صرف</i>@endif @if($e->is_reversal)<i class="rc-tag">إلغاء أو تعديل</i>@elseif($future($e))<i class="rc-tag p">تاريخ بالمستقبل</i>@elseif($late)<i class="rc-tag p">جديدة بتاريخ قديم</i>@endif @if($review)<small>الحركة بتاريخ {{ $e->occurred_on->format('j/n/Y') }}</small>@endif @php($fxNote = \App\Support\FxLabel::drawerNote($e->related))@if($fxNote)<small>{{ $fxNote }}</small>@endif @if($e->notes)<small>{{ $e->notes }}</small>@endif @if($ad = $addedAt($e))<small>{{ $ad }}</small>@endif</span>
                     <span class="bl-lamt {{ $in ? 'in' : '' }}" dir="ltr">{{ $in ? '+' : '−' }}{{ $e->currency->format(abs((float) $e->amount)) }}</span>
                     <span class="bl-lafter {{ (float) $r['after'] < 0 ? 'due' : '' }}"><em>بعدها </em><span dir="ltr">{{ $fmt($e->currency, $r['after']) }}</span></span>
-                    @if($statement)<button type="button" class="rc-dots" data-stop="{{ $e->id }}" aria-label="خيارات الحركة">⋯</button>@endif
+                    @if($dead)<span></span>@else<button type="button" class="rc-dots" data-stop="{{ $e->id }}" aria-label="خيارات الحركة">⋯</button>@endif
                 </div>
             @endforeach
-            </div>
-        @elseif(! $split || ! count($freshRows))
-            <p class="cl-empty">ما في حركات بهالفترة.</p>
+        @else
+            <p class="cl-empty">{{ $review ? 'ما في حركات جديدة بعد آخر مطابقة.' : 'ما في حركات بهالفترة.' }}</p>
         @endif
         </div>
     </section>
-    @if($statement)
         {{-- «⚑ وقفت هون» (10/12/2026): قائمة وحدة لكل الحركات. --}}
         <div class="cl-menu rc-smenu" id="rcStopMenu" hidden>
             <button type="button" id="rcStopGo">⚑ وقفت هون</button>
@@ -254,11 +206,10 @@
             });
         })();
         </script>
-    @endif
 </div>
 
 @include('cp.partials.settle-sheet')
-@include('cp.partials.reconcile-sheet', ['method' => $method, 'cards' => $cards, 'recon' => $recon])
+@include('cp.partials.reconcile-sheet', ['method' => $method, 'cards' => collect($cards)->where('currency.id', $cur->id), 'sinceMatch' => $sinceMatch])
 
 @include('cp.partials.period-filter-go', ['base' => $q(['from' => null, 'to' => null])])
 <script>

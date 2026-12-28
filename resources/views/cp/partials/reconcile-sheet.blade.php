@@ -1,18 +1,18 @@
-{{-- «طابق الرصيد» (صورة المطابقة نسخة 3، 7/12/2026): كل عملة بتنحفظ لحال. الفاضية ما بتتغيّر، المطابقة بتنحفظ،
+{{-- «طابق الرصيد» (صورة المطابقة نسخة 3، 7/12/2026): والمطابقة من 28/12 للعملة المفتوحة بس.
      واللي فيها فرق ← «راجع الحركات» أو «سجّل الفرق كتسوية» (نافذة التسوية الموجودة). --}}
 <div class="cl-sheet tw-sheet" id="rcSheet" hidden>
     <form class="tw-dialog rc-dialog" method="post" action="{{ route('cp.balances.reconcile', ['method' => $method->id]) }}" role="dialog" aria-modal="true" aria-labelledby="rcT" id="rcForm">
         @csrf
         <div class="tw-head">
-            <h2 id="rcT">مطابقة {{ $method->name }}</h2>
+            <h2 id="rcT">مطابقة {{ $method->name }} · {{ \App\Support\DrawerPlaces::curName($cur->code, $cur->name) }}</h2>
             <button type="button" class="tw-x" data-rc-close aria-label="إغلاق">@include('cp.partials.bs-icon', ['name' => 'close', 'size' => 18])</button>
         </div>
         <div class="tw-body">
-            <p class="rc-sub">اكتب الموجود بالعملة اللي بدك تطابقها. اللي بتتركها فاضية ما بتتغيّر.</p>
+            <p class="rc-sub">اكتب الموجود معك، وبنقارنه مع النظام.</p>
             <div class="rc-grid rc-gh"><span>العملة</span><span>بالنظام</span><span>الموجود معك</span><span></span></div>
             @foreach($cards as $card)
-                @php $c = $card['currency']; $rr = collect($recon)->firstWhere('currency.id', $c->id); @endphp
-                <div class="rc-grid" data-code="{{ $c->code }}" data-cur="{{ $c->id }}" data-have="{{ $card['amount'] }}" data-new="{{ $rr['new'] ?? 0 }}">
+                @php $c = $card['currency']; @endphp
+                <div class="rc-grid" data-code="{{ $c->code }}" data-cur="{{ $c->id }}" data-have="{{ $card['amount'] }}" data-new="{{ $sinceMatch }}">
                     <b>{{ \App\Support\DrawerPlaces::curName($c->code, $c->name) }}</b>
                     <span dir="ltr">{{ ($card['amount'] < 0 ? '−' : '').number_format(abs($card['amount']), 2) }}</span>
                     <input name="actual[{{ $c->code }}]" class="tw-in rc-in" inputmode="decimal" dir="ltr" placeholder="فاضي" autocomplete="off" aria-label="الموجود {{ $c->name }}">
@@ -46,7 +46,7 @@
         bad = [];
         rows().forEach((r) => {
             const inp = r.querySelector('input'), st = r.querySelector('.rc-st'), a = num(inp.value), have = +r.dataset.have;
-            if (isNaN(a)) { st.textContent = inp.value.trim() ? '؟' : 'ما بتتغيّر'; st.className = 'rc-st sk'; inp.classList.remove('bad'); return; }
+            if (isNaN(a)) { st.textContent = inp.value.trim() ? '؟' : '—'; st.className = 'rc-st sk'; inp.classList.remove('bad'); return; }
             const d = Math.round((a - have) * 100) / 100;
             const off = Math.abs(d) >= 0.005;
             st.textContent = off ? (d > 0 ? '+' : '−') + fmt(Math.abs(d)) : '✓';
@@ -56,7 +56,7 @@
         });
         const okN = ok.map(nm), newOk = ok.reduce((t, r) => t + (+r.dataset.new || 0), 0);
         $('rcResOk').hidden = !ok.length;
-        if (ok.length) $('rcResOk').innerHTML = '<b>✓ ال' + join(okN) + ' مطابق</b>بنحفظ مطابقة ال' + join(okN) + ' هلقيت' + (newOk ? '، والحركات الـ' + newOk + ' بتنزل تحت الخط.' : '.');
+        if (ok.length) $('rcResOk').innerHTML = '<b>✓ ال' + join(okN) + ' مطابق</b>بنحفظ مطابقة ال' + join(okN) + ' هلقيت' + (newOk ? '، ومعها ' + newOk + ' من الحركات الجديدة.' : '.');
         $('rcResNo').hidden = !bad.length;
         const newBad = bad.reduce((t, x) => t + (+x.r.dataset.new || 0), 0);
         if (bad.length) $('rcResNo').innerHTML = '<b>في فرق ' + bad.map((x) => fmt(Math.abs(x.d)) + ' ' + nm(x.r)).join(' و') + '</b>مطابقة ال' + join(bad.map((x) => nm(x.r))) + ' ما بتنحفظ. '
@@ -81,7 +81,7 @@
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('rcSheet').hidden) shut(); });
     $('rcReview').addEventListener('click', () => {
         if (!bad.length) return;
-        const u = new URL(location.href); u.searchParams.set('cur', bad[0].r.dataset.code); u.searchParams.delete('from'); u.searchParams.delete('to');
+        const u = new URL(location.href); u.searchParams.set('cur', bad[0].r.dataset.code); u.searchParams.delete('from'); u.searchParams.delete('to'); u.searchParams.set('new', '1');
         u.hash = 'rcFresh';
         location.href = u.toString();
     });

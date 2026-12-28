@@ -42,7 +42,7 @@ class DrawerReconcileTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_checkpoint_then_backdated_payment_shows_above_line(): void
+    public function test_checkpoint_then_backdated_payment_is_reviewable(): void
     {
         $ils = Currency::byCode('ILS');
         $cash = PaymentMethod::query()->where('slug', 'cash')->firstOrFail();
@@ -57,7 +57,7 @@ class DrawerReconcileTest extends TestCase
         $this->assertSame(1, LedgerEntry::query()->count());
 
         $page = $this->actingAs($this->user)->get(route('cp.balances.show', ['method' => $cash->id]))->assertOk();
-        $page->assertSee('لسا ما طابقته')->assertSee('rcOpen');
+        $page->assertSee('لسا ما طابقت')->assertSee('rcOpen');
 
         // فرق ← ما بتنحفظ
         $this->actingAs($this->user)->post(route('cp.balances.reconcile', ['method' => $cash->id]), ['actual' => ['ILS' => 250, 'USD' => '', 'JOD' => '']])
@@ -76,20 +76,19 @@ class DrawerReconcileTest extends TestCase
         $this->assertNull(DrawerCheckpoint::get($cash->id, 'JOD')); // فاضي، ما تغيّر
 
         $this->actingAs($this->user)->get(route('cp.balances.show', ['method' => $cash->id]))->assertOk()
-            ->assertSee('✓ مطابق')->assertSee('آخر مطابقة · شيكل');
+            ->assertSee('✓ طابقت')->assertSee('₪ 300.00');
 
         // دفعة بتاريخ قديم بعد المطابقة ← فوق الخط مع «تاريخها»، والمعادلة
         $this->actingAs($this->user)->post(route('cp.payments.store', ['direction' => 'incoming']), [
             'party_key' => 'client:'.$client->id, 'fund_id' => $fund->id, 'payment_method_id' => $cash->id, 'currency_id' => $ils->id,
             'name' => 'زبون المطابقة', 'amount' => 500, 'occurred_on' => now()->subDays(10)->format('j/n/Y'),
         ])->assertRedirect()->assertSessionHasNoErrors();
-        $html = $this->actingAs($this->user)->get(route('cp.balances.show', ['method' => $cash->id]))->assertOk()
-            ->assertSee('حركة وحدة من آخر مطابقة')->assertSee('انضافت أو انعدّلت بعد آخر مطابقة')
-            ->assertSee('تاريخها '.now()->subDays(10)->format('j/n'))
-            ->assertSee('₪ 300.00 + 500.00 = ₪ 800.00')->getContent();
-        $this->assertLessThan(strpos($html, 'rc-line'), strpos($html, 'rcFresh'));
-
-        $this->actingAs($this->user)->get(route('cp.balances.index'))->assertOk()->assertSee('شيكل 1 جديدة');
+        // «راجع الحركات»: بس اللي انضاف بعد المطابقة
+        TenantContext::set((int) $this->user->tenant_id);
+        [$old, $new] = LedgerEntry::query()->orderBy('id')->pluck('id')->all();
+        $this->actingAs($this->user)->get(route('cp.balances.show', ['method' => $cash->id, 'cur' => 'ILS', 'new' => 1]))->assertOk()
+            ->assertSee('انضافت أو انعدّلت بعد آخر مطابقة')->assertSee('data-stop="'.$new.'"', false)->assertDontSee('data-stop="'.$old.'"', false);
+        $this->actingAs($this->user)->get(route('cp.balances.index'))->assertOk()->assertSee('✓ طابقت');
 
         // صفحة الزبون فيها التنبيه وتاريخ المطابقة
         $this->actingAs($this->user)->get(route('cp.clients.show', $client))->assertOk()->assertSee('rgSheet')->assertSee('دفعة بتاريخ قديم');
