@@ -117,46 +117,42 @@ class DrawerCheckpoint
     }
 
     /**
-     * وين الخط، وشو الجديد بعده. $entries = كل قيود الدرج بهالعملة.
+     * وين الخط، وشو الجديد بعده. $split من MovementHistory::split: الحركات القائمة بس، بدون الملغي والنسخ القديمة.
      * الحركة اللي عليها العلامة إذا انحذفت، الخط بينزل للي قبلها بالدفتر.
-     * above: قيود فوق الخط. late: انضافت بعد العلامة بس تاريخها أقدم، فمكانها تحت الخط.
-     * new: عدد الجديد، بدون الحركة اللي انضافت وانلغت بعد العلامة لأن ما إلها أثر.
+     * above: فوق الخط. late: انضافت بعد العلامة بس تاريخها أقدم، فمكانها تحت الخط. التعديل ما بينعد حركة جديدة.
+     * gone: حركات كانت موجودة وقت العلامة وانحذفت أو انتقلت بعدها.
      *
+     * @param  array{live: Collection, gone: Collection, roots: array<int, int>}  $split
      * @param  Stop|null  $stop
-     * @return array{id: int, date: ?string, above: array<int, true>, late: array<int, true>, new: int}|null
+     * @return array{id: int, date: ?string, above: array<int, true>, late: array<int, true>, new: int, gone: int}|null
      */
-    public static function line(Collection $entries, ?array $stop): ?array
+    public static function line(array $split, ?array $stop): ?array
     {
         if (! $stop) {
             return null;
         }
         $day = fn ($e) => substr((string) ($e->occurred_on instanceof \DateTimeInterface ? $e->occurred_on->format('Y-m-d') : $e->occurred_on), 0, 10);
-        $sorted = $entries->sortBy([fn ($a, $b) => [$day($a), $a->id] <=> [$day($b), $b->id]])->values();
-        $reversed = $sorted->pluck('reverses_entry_id')->filter()->flip();
+        $sorted = $split['live']->sortBy([fn ($a, $b) => [$day($a), $a->id] <=> [$day($b), $b->id]])->values();
         $i = $sorted->search(fn ($e) => (int) $e->id === $stop['entry_id']);
         if ($i === false) {
-            return null;
-        }
-        while ($i >= 0 && ($reversed->has($sorted[$i]->id) || $sorted[$i]->reverses_entry_id)) {
-            $i--;
+            $dead = $split['gone']->first(fn ($g) => (int) $g->entry->id === $stop['entry_id'])?->entry;
+            if (! $dead) {
+                return null;
+            }
+            $i = $sorted->filter(fn ($e) => [$day($e), $e->id] < [$day($dead), $dead->id])->count() - 1;
         }
         $above = $late = [];
         foreach ($sorted as $k => $e) {
             if ($k > $i) {
                 $above[(int) $e->id] = true;
-            } elseif ($k < $i && $e->id > $stop['last_id']) {
+            } elseif ($k < $i && ($split['roots'][$e->id] ?? $e->id) > $stop['last_id']) {
                 $late[(int) $e->id] = true;
             }
         }
-        $fresh = $above + $late;
-        $n = count($fresh);
-        foreach ($sorted as $e) {
-            if ($e->reverses_entry_id && isset($fresh[(int) $e->id], $fresh[(int) $e->reverses_entry_id])) {
-                $n -= 2;
-            }
-        }
 
-        return ['id' => $i >= 0 ? (int) $sorted[$i]->id : 0, 'date' => $i >= 0 ? $day($sorted[$i]) : null, 'above' => $above, 'late' => $late, 'new' => $n];
+        return ['id' => $i >= 0 ? (int) $sorted[$i]->id : 0, 'date' => $i >= 0 ? $day($sorted[$i]) : null, 'above' => $above, 'late' => $late,
+            'new' => count($above) + count($late),
+            'gone' => $split['gone']->filter(fn ($g) => $g->entry->id <= $stop['last_id'] && $g->reversal->id > $stop['last_id'] && $g->entry->id !== $stop['entry_id'])->count()];
     }
 
     public static function at(array $cp): Carbon

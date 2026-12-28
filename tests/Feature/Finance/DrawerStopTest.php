@@ -79,7 +79,7 @@ class DrawerStopTest extends TestCase
         TenantContext::set((int) $this->user->tenant_id);
         $rows = LedgerEntry::query()->where('payment_method_id', $m->id)->where('currency_id', Currency::byCode($code)->id)->get();
 
-        return DrawerCheckpoint::line($rows, DrawerCheckpoint::stop($m->id, $code));
+        return DrawerCheckpoint::line(\App\Support\MovementHistory::load()->split($rows), DrawerCheckpoint::stop($m->id, $code));
     }
 
     public function test_line_sits_on_chosen_row_even_when_entered_out_of_order(): void
@@ -132,6 +132,68 @@ class DrawerStopTest extends TestCase
         $line = $this->lineOf($bank);
         $this->assertSame($a, $line['id']);
         $this->assertSame(0, $line['new']);
+    }
+
+    public function test_edited_movement_is_one_row_with_history_and_same_balance(): void
+    {
+        $bank = PaymentMethod::query()->where('slug', 'bank')->firstOrFail();
+        $cash = PaymentMethod::query()->where('slug', 'cash')->firstOrFail();
+        $client = Client::query()->create(['name' => 'زبون', 'is_active' => true]);
+        $service = app(\App\Services\Finance\CashPaymentService::class);
+        foreach ([150, 400, 70, 90] as $k => $amount) {
+            $this->pay($bank, $client, $amount, now()->subDays(9 - $k)->format('j/n/Y'));
+        }
+        [$p1, $p2, $p3, $p4] = CashPayment::query()->orderBy('id')->get()->all();
+        $this->actingAs($this->user)->post(route('cp.balances.reconcile', ['method' => $bank->id]), ['actual' => ['ILS' => 710]])->assertSessionHasNoErrors();
+        $this->mark($bank, (int) LedgerEntry::query()->where('related_id', $p4->id)->value('id'));
+
+        $edit = fn ($p, $amount, $m) => $service->update($p, ['fund_id' => $p->fund_id, 'payment_method_id' => $m->id, 'currency_id' => $p->currency_id,
+            'name' => 'زبون', 'amount' => $amount, 'occurred_on' => $p->occurred_on->toDateString()]);
+        $v2 = $edit($p1, 180, $bank);
+        $v3 = $edit($v2, 200, $bank);
+        $service->delete($p2);
+        $edit($p3, 70, $cash);
+
+        $ids = fn ($p) => (int) LedgerEntry::query()->where('related_id', $p->id)->where('is_reversal', false)->value('id');
+        $rows = LedgerEntry::query()->where('payment_method_id', $bank->id)->get();
+        $split = \App\Support\MovementHistory::load()->split($rows);
+        $this->assertEqualsCanonicalizing([$ids($v3), $ids($p4)], $split['live']->pluck('id')->all());
+        $this->assertEquals(290, $split['live']->sum('amount'));
+        $this->assertEquals($rows->sum('amount'), $split['live']->sum('amount'));
+        $this->assertEqualsCanonicalizing([$ids($p2), $ids($p3)], $split['gone']->pluck('entry.id')->all());
+        // التعديل ما بينعد حركة جديدة، والمحذوفة والمنقولة بتبيّن
+        $line = $this->lineOf($bank);
+        $this->assertSame(0, $line['new']);
+        $this->assertSame(2, $line['gone']);
+
+        $versions = \App\Support\MovementHistory::load()->versions($split['live'])[$ids($v3)]['items'];
+        $this->assertSame(['الحالية', 'تعديل 1', 'الأصلية'], array_column($versions, 'label'));
+        $this->assertStringContainsString('180', $versions[0]['from']);
+        $this->assertNull($versions[2]['from']);
+
+        $this->actingAs($this->user)->get(route('cp.balances.show', ['method' => $bank->id, 'cur' => 'ILS']))->assertOk()
+            ->assertSee('معدّلة')->assertSee('انعدّلت بعد آخر مطابقة')->assertSee('أظهر المحذوفة · 2')->assertSee('انتقلت لنقدي · شيكل')
+            ->assertDontSee('data-stop="'.$ids($p1).'"', false)->assertDontSee('data-stop="'.$ids($v2).'"', false);
+        // مراجعة ما بعد المطابقة: المعدّلة، والمحذوفة، والمنقولة
+        $this->actingAs($this->user)->get(route('cp.balances.show', ['method' => $bank->id, 'cur' => 'ILS', 'new' => 1]))->assertOk()
+            ->assertSee('data-stop="'.$ids($v3).'"', false)->assertSee('انحذفت')->assertSee('data-new="3"', false);
+    }
+
+    public function test_old_edits_link_only_when_logged_back_to_back(): void
+    {
+        $bank = PaymentMethod::query()->where('slug', 'bank')->firstOrFail();
+        $client = Client::query()->create(['name' => 'زبون', 'is_active' => true]);
+        $service = app(\App\Services\Finance\CashPaymentService::class);
+        $this->freezeSecond();
+        $this->pay($bank, $client, 100, now()->format('j/n/Y'));
+        $old = CashPayment::query()->firstOrFail();
+        $new = $service->update($old, ['fund_id' => $old->fund_id, 'payment_method_id' => $bank->id, 'currency_id' => $old->currency_id, 'name' => 'زبون', 'amount' => 120, 'occurred_on' => $old->occurred_on->toDateString()]);
+        \App\Models\FinancialAuditLog::query()->where('action', 'updated')->delete(); // زي تعديل قبل 28/12
+        $live = fn () => LedgerEntry::query()->where('related_id', $new->id)->get();
+        $this->assertCount(1, \App\Support\MovementHistory::load()->versions($live()));
+
+        \App\Models\FinancialAuditLog::query()->where('action', 'created')->where('entity_id', $new->id)->update(['created_at' => now()->addSeconds(26)]);
+        $this->assertCount(0, \App\Support\MovementHistory::load()->versions($live())); // حذف وإضافة بإيده، ما بنخمّن
     }
 
     public function test_stop_and_match_and_currencies_are_independent(): void

@@ -18,6 +18,7 @@ use App\Services\Finance\FinancialLedgerService;
 use App\Support\DateRange;
 use App\Support\DrawerCheckpoint;
 use App\Support\DrawerPlaces;
+use App\Support\MovementHistory;
 use App\Support\Money;
 use App\Support\Rates;
 use Illuminate\Http\Request;
@@ -48,8 +49,9 @@ class BalanceController extends Controller
         $rates = Rates::today();
         $cards = [];
         $total = 0.0;
-        $light = LedgerEntry::query()->select(['id', 'payment_method_id', 'currency_id', 'occurred_on', 'reverses_entry_id'])->toBase()->get()
+        $light = LedgerEntry::query()->select(['id', 'payment_method_id', 'currency_id', 'occurred_on', 'amount', 'related_type', 'related_id', 'reverses_entry_id'])->toBase()->get()
             ->groupBy(fn ($e) => $e->payment_method_id.'.'.$e->currency_id);
+        $history = MovementHistory::load();
         foreach ($snapshot['methods'] as $method) {
             $byCurrency = [];
             $ils = 0.0;
@@ -73,7 +75,7 @@ class BalanceController extends Controller
                 $cp = DrawerCheckpoint::get($method->id, $bc['code']);
                 $byCurrency[$k] += [
                     'used' => $rows->isNotEmpty(),
-                    'line' => DrawerCheckpoint::line($rows, DrawerCheckpoint::stop($method->id, $bc['code'])),
+                    'line' => DrawerCheckpoint::line($history->split($rows), DrawerCheckpoint::stop($method->id, $bc['code'])),
                     'match' => $cp && $rows->isNotEmpty() ? DrawerCheckpoint::at($cp) : null,
                 ];
             }
@@ -155,10 +157,16 @@ class BalanceController extends Controller
             ->get();
 
         $match = DrawerCheckpoint::get($method->id, $cur->code);
-        $line = DrawerCheckpoint::line($entries, DrawerCheckpoint::stop($method->id, $cur->code));
-        // «راجع الحركات» من نافذة المطابقة: بس اللي انضاف أو انعدّل بعد آخر مطابقة، حسب وقت الإدخال.
+        // الحركة المعدّلة سطر واحد بآخر نسخة، والمحذوفة مخفية (28/12/2026). الرصيد ما بيتغيّر لأن المخفي مجموعه صفر.
+        $history = MovementHistory::load();
+        $split = $history->split($entries);
+        $line = DrawerCheckpoint::line($split, DrawerCheckpoint::stop($method->id, $cur->code));
+        $entries = $split['live'];
+        // بعد آخر مطابقة: اللي انضاف أو انعدّل، واللي كان محسوب وانحذف (إلغاؤه بيغيّر الرصيد).
+        $goneSince = $match ? $split['gone']->filter(fn ($g) => $g->entry->id <= $match['entry_id'] && $g->reversal->id > $match['entry_id'])->values() : collect();
+        $sinceMatch = $match ? $entries->where('id', '>', $match['entry_id'])->count() + $goneSince->count() : 0;
+        // «راجع الحركات» من نافذة المطابقة: بس هدول، حسب وقت الإدخال.
         $review = $request->boolean('new') && $match;
-        $sinceMatch = $match ? $entries->where('id', '>', $match['entry_id'])->count() : 0;
 
         $running = [];
         $rows = [];
@@ -192,8 +200,13 @@ class BalanceController extends Controller
         unset($r);
         $rows = array_reverse($rows);
         if ($review) {
-            $rows = collect($rows)->filter(fn ($r) => $r['entry']->id > $match['entry_id'])->sortByDesc(fn ($r) => $r['entry']->id)->values()->all();
+            $rows = collect($rows)->filter(fn ($r) => $r['entry']->id > $match['entry_id'])
+                ->concat($goneSince->map(fn ($g) => ['entry' => $g->reversal, 'after' => null, 'text' => \App\Support\LedgerText::for($g->reversal)]))
+                ->sortByDesc(fn ($r) => $r['entry']->id)->values()->all();
         }
+        $gone = $review ? [] : $split['gone']->filter(fn ($g) => (! $from || $g->entry->occurred_on->toDateString() >= $from) && (! $to || $g->entry->occurred_on->toDateString() <= $to))
+            ->sortByDesc(fn ($g) => $g->reversal->id)->map(fn ($g) => ['entry' => $g->entry, 'at' => $g->reversal->created_at, 'text' => \App\Support\LedgerText::for($g->entry),
+                'moved' => $g->moved ? $history->movedTo($g->moved) : null])->values()->all();
         // صرف بين عملتين بنفس العملية: وسم «صرف» لأنه بيغيّر رصيد عملتين (7/12/2026).
         $fxGroups = LedgerEntry::query()->whereIn('group_id', $entries->pluck('group_id')->filter()->unique()->values())
             ->selectRaw('group_id, COUNT(DISTINCT currency_id) as n')->groupBy('group_id')->having('n', '>', 1)->pluck('group_id')->all();
@@ -217,7 +230,8 @@ class BalanceController extends Controller
             'sinceMatch' => $sinceMatch,
             'review' => $review,
             'line' => $line,
-            'reversedIds' => $entries->pluck('reverses_entry_id')->filter()->flip()->all(),
+            'versions' => $history->versions(collect($rows)->pluck('entry')),
+            'gone' => $gone,
             'fxGroups' => $fxGroups,
         ]);
     }

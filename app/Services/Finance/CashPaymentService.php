@@ -145,6 +145,8 @@ class CashPaymentService
             $data['party_id'] = $data['party_id'] ?? $payment->party_id;
 
             $new = $this->record($data);
+            // النسخة الجديدة مربوطة بالقديمة (28/12/2026)
+            \App\Support\MovementHistory::record($new, $payment);
             // «وقفت هون» على الحركة المعدّلة بتضل عليها (28/12/2026)
             \App\Support\DrawerCheckpoint::follow($payment->ledger_group_id, $new->ledger_group_id);
 
