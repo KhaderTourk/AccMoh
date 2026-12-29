@@ -268,6 +268,41 @@
     /* ——— نافذة الإضافة والتعديل + الاشتراك الشهري ——— */
     const fOrg = $('fOrg'), fName = $('fName'), fPhone = $('fPhone'), fNotes = $('fNotes'), save = $('fSave');
     let editing = null, mode = 'edit', allowNew = 0, subs = null, addOpen = false, offAsk = false;
+    /* ——— نافذة الإيقاف (صورة subscriptions-fix v1، 28/12/2026) ———
+       لما تنشال خدمة إلها أشهر مسجّلة: آخر يوم شغل افتراضه آخر يوم بآخر شهر انسجّل، مش اليوم.
+       «بحاسبه على الأيام» بيختار آخر يوم بالشهر اللي بعده وبيقترح المبلغ حسب الأيام، وقابل للتعديل. */
+    let stopSt = {};
+    const pPlus = (p) => { const [y, m] = p.split('-').map(Number); const d = new Date(y, m, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+    const pLab = (p) => { const [y, m] = p.split('-').map(Number); return m + '/' + y; };
+    const pDim = (p) => { const [y, m] = p.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+    const curP = () => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0'); };
+    function removedSubs() {
+        if (!editing) return [];
+        const kept = new Set(subs.on ? subs.rows.map((r) => +r.type) : []);
+        return editing.subs.filter((s) => s.last && !kept.has(+s.type));
+    }
+    function stopSugg(s, st) { const next = pPlus(s.last), n = pDim(next); return st.day >= n ? s.amount : Math.round(s.amount / n * st.day * 100) / 100; }
+    function stopHtml() {
+        return removedSubs().map((s) => {
+            const t = +s.type, next = pPlus(s.last), can = next <= curP();
+            const st = stopSt[t] || (stopSt[t] = { bill: false, day: next === curP() ? new Date().getDate() : pDim(next), manual: false, amount: '' });
+            if (!st.manual) st.amount = String(stopSugg(s, st));
+            const def = pDim(s.last) + '/' + pLab(s.last);
+            let h = `<div class="cl2-stop"><b>وقّف «${esc(s.title || typeName(t))}»</b><p class="cl2-stopm">آخر شهر انسجّل: ${N(pLab(s.last))}</p>`;
+            if (can) {
+                h += `<div>شهر ${N(pLab(next))}</div><div class="cl-seg" role="group"><button type="button" data-sb="${t}" data-v="0" class="${st.bill ? '' : 'on'}">ما بحاسبه</button><button type="button" data-sb="${t}" data-v="1" class="${st.bill ? 'on' : ''}">بحاسبه على الأيام</button></div>`;
+            }
+            if (can && st.bill) {
+                const n = pDim(next);
+                h += `<div class="cl2-stopx"><div class="cl-field"><label for="st${t}">آخر يوم شغل</label>${cpDate.html({ id: 'st' + t, name: `stop[${t}][ends_on]`, value: st.day + '/' + pLab(next), data: { lock: next, 'min-day': 1, 'max-day': n, 'range-from': 1 }, label: 'آخر يوم شغل' })}</div>
+                    <div class="cl-field"><label for="sm${t}">مبلغ شهر ${N(pLab(next))}</label><span class="cp-amt"><input id="sm${t}" name="stop[${t}][amount]" data-sm="${t}" inputmode="decimal" dir="ltr" value="${esc(st.amount)}"><span class="cl2-cur">₪</span></span></div></div>
+                    <small id="sn${t}">${st.day} يوم من ${n}، وبينضاف على كشفه.</small>`;
+            } else {
+                h += `<input type="hidden" name="stop[${t}][ends_on]" value="${def}"><small>آخر يوم شغل ${N(def)}، وما في مبلغ جديد بينضاف.</small>`;
+            }
+            return h + '</div>';
+        }).join('');
+    }
     function typeName(id) { const t = D.types.find((x) => x.id === +id); return t ? t.name : 'خدمة'; }
     function paintSubs() {
         const box = $('clSubs');
@@ -287,14 +322,15 @@
                 <button type="button" class="cl2-x" data-rm="${i}" aria-label="شيل ${esc(typeName(r.type))}">✕</button></div>`).join('')}
                 <div class="cl2-addw"><button type="button" class="cl2-addb" id="clAddB">＋ أضف خدمة</button>
                 ${addOpen ? `<div class="cl-menu cl2-amenu">${menu || '<span class="cl2-mg">كل الخدمات مضافة</span>'}</div>` : ''}</div></div>
-                ${subs.rows.length ? `<div class="cl2-tot"><span>المجموع الشهري</span>${N(num(total) + ' ₪')}</div>` : ''}` : ''}`;
+                ${subs.rows.length ? `<div class="cl2-tot"><span>المجموع الشهري</span>${N(num(total) + ' ₪')}</div>` : ''}` : ''}
+            ${offAsk ? '' : stopHtml()}`;
     }
     function openSheet(c, m) {
         editing = c || null;
         mode = c && m === 'subs' ? 'subs' : 'edit';
         $('clForm').classList.toggle('is-subs', mode === 'subs');
         $('clPanel').value = mode;
-        allowNew = 0; addOpen = false; offAsk = false;
+        allowNew = 0; addOpen = false; offAsk = false; stopSt = {};
         subs = { on: !!(c && c.subs.length), had: !!(c && c.subs.length), rows: c ? c.subs.map((s) => ({ type: s.type, amount: String(s.amount) })) : [] };
         $('clSheetTitle').textContent = mode === 'subs' ? 'اشتراك شهري · ' + title(c) : (c ? 'تعديل الزبون' : 'زبون جديد');
         $('clForm').action = c ? c.update : D.storeUrl;
@@ -315,10 +351,24 @@
         if (t.id === 'clOffOk') { subs.on = false; subs.rows = []; offAsk = false; paintSubs(); check(); return; }
         if (t.id === 'clOffNo') { offAsk = false; paintSubs(); return; }
         if (t.id === 'clAddB') { e.stopPropagation(); addOpen = !addOpen; paintSubs(); return; }
+        const sb = t.closest('[data-sb]');
+        if (sb) { const st = stopSt[+sb.dataset.sb]; if (st) { st.bill = sb.dataset.v === '1'; paintSubs(); } return; }
         const a = t.closest('[data-add]');
         if (a) { subs.rows.push({ type: +a.dataset.add, amount: '' }); addOpen = false; paintSubs(); check(); const i = subs.rows.length - 1; setTimeout(() => $('sa' + i).focus(), 10); return; }
         const rm = t.closest('[data-rm]');
         if (rm) { subs.rows.splice(+rm.dataset.rm, 1); paintSubs(); check(); }
+    });
+    $('clSubs').addEventListener('input', (e) => {
+        const el = e.target;
+        if (el.dataset.sm) { const st = stopSt[+el.dataset.sm]; if (st) { st.amount = el.value.replace(/[^0-9.]/g, ''); st.manual = true; } return; }
+        const m = el.id && el.id.match(/^st(\d+)$/);
+        if (m) {
+            const t = +m[1], st = stopSt[t], s = editing && editing.subs.find((x) => +x.type === t), p = cpDate.parse(el.value);
+            if (!st || !s || !p) return;
+            st.day = p[2];
+            if (!st.manual) { st.amount = String(stopSugg(s, st)); $('sm' + t).value = st.amount; }
+            $('sn' + t).textContent = st.day + ' يوم من ' + pDim(pPlus(s.last)) + '، وبينضاف على كشفه.';
+        }
     });
     $('clSubs').addEventListener('input', (e) => { const i = e.target.dataset.i; if (i !== undefined) { subs.rows[+i].amount = e.target.value.replace(/[^0-9.]/g, ''); const tot = $('clSubs').querySelector('.cl2-tot bdi'); if (tot) tot.textContent = num(subs.rows.reduce((a, r) => a + (parseFloat(r.amount) || 0), 0)) + ' ₪'; check(); } });
     // Enter بخانة المبلغ بيحفظ وبيضل بنفس النافذة (قرار 15).

@@ -27,7 +27,8 @@ class ClientController extends Controller
         // الاشتراكات الشغّالة لكل زبون (قرار 15، 14/11/2026): بتنعدّل من «تعديل الزبون» بس.
         $subs = Schema::hasTable('client_subscriptions')
             ? \App\Models\ClientSubscription::query()
-                ->where(fn ($q) => $q->whereNull('ends_on')->orWhere('ends_on', '>=', $today->toDateString()))
+                ->whereNull('ends_on')
+                ->withMax('months', 'period')
                 ->orderBy('id')->get(['id', 'client_id', 'service_type_id', 'title', 'amount'])
                 ->groupBy('client_id')
             : collect();
@@ -62,6 +63,7 @@ class ClientController extends Controller
                     'archived' => ! $client->is_active,
                     'subs' => $subs->get($client->id, collect())->map(fn ($s) => [
                         'id' => $s->id, 'type' => $s->service_type_id, 'title' => $s->title, 'amount' => (float) $s->amount,
+                        'last' => $s->months_max_period,
                     ])->values()->all(),
                     'balances' => $balances,
                     'ils' => (float) $client->outstandingAmount($ils->id),
@@ -400,25 +402,46 @@ class ClientController extends Controller
             'subs' => ['nullable', 'array'],
             'subs.*.type' => ['required', 'exists:service_types,id'],
             'subs.*.amount' => ['nullable', 'numeric', 'gte:0'],
+            // نافذة الإيقاف (صورة subscriptions-fix v1، 28/12/2026): آخر يوم شغل ومبلغ آخر شهر لكل خدمة انشالت.
+            'stop' => ['nullable', 'array'],
+            'stop.*.ends_on' => DateRange::inputRules(false),
+            'stop.*.amount' => ['nullable', 'numeric', 'gte:0'],
         ]);
         $today = \Carbon\CarbonImmutable::today();
         $wanted = collect($request->boolean('subs_on') ? ($data['subs'] ?? []) : [])
             ->filter(fn ($r) => (float) ($r['amount'] ?? 0) > 0)
             ->keyBy(fn ($r) => (int) $r['type']);
-        $active = $client->subscriptions()
-            ->where(fn ($q) => $q->whereNull('ends_on')->orWhere('ends_on', '>=', $today->toDateString()))
-            ->get()->keyBy('service_type_id');
+        $stops = collect($data['stop'] ?? []);
+        // الشغّال = بدون تاريخ إيقاف. الموقوف ما بيرجع يطلع بالتعديل حتى لو إيقافه لسا ما وصل.
+        $active = $client->subscriptions()->whereNull('ends_on')->get()->keyBy('service_type_id');
         $ilsId = Currency::byCode('ILS')->id;
+        $subsCtl = app(ClientSubscriptionController::class);
+        $work = app(\App\Services\Finance\ClientWorkService::class);
 
-        \Illuminate\Support\Facades\DB::transaction(function () use ($wanted, $active, $client, $today, $ilsId) {
+        \Illuminate\Support\Facades\DB::transaction(function () use ($wanted, $active, $client, $today, $ilsId, $stops, $subsCtl, $work) {
             foreach ($active as $typeId => $sub) {
                 if ($wanted->has((int) $typeId)) {
                     continue;
                 }
-                if ($sub->months()->exists()) {
-                    $sub->update(['ends_on' => max($today->toDateString(), $sub->starts_on->toDateString())]);
-                } else {
+                $last = $sub->months()->whereNotNull('period')->max('period');
+                if (! $last) {
                     $sub->delete();
+
+                    continue;
+                }
+                // الافتراضي آخر يوم بآخر شهر انسجّل، مش تاريخ اليوم.
+                $stop = $stops->get($typeId) ?? $stops->get((string) $typeId) ?? [];
+                $endsOn = DateRange::normalize($stop['ends_on'] ?? null)
+                    ?? \Carbon\CarbonImmutable::createFromFormat('Y-m-d', $last.'-01')->endOfMonth()->toDateString();
+                $endsOn = max($endsOn, $sub->starts_on->toDateString());
+                $sub->update(['ends_on' => $endsOn]);
+                $endMonth = substr($endsOn, 0, 7);
+                foreach ($sub->months()->where('period', '>', $endMonth)->get() as $later) {
+                    $work->delete($later);
+                }
+                $amount = $stop['amount'] ?? null;
+                if (filled($amount) && (float) $amount > 0 && $endMonth > $last && $endMonth <= $today->format('Y-m')) {
+                    $subsCtl->recordMonth($sub, $endMonth, Money::of($amount), $work);
                 }
             }
             foreach ($wanted as $typeId => $row) {
@@ -427,6 +450,17 @@ class ClientController extends Controller
                     if (Money::cmp($sub->amount, $amount) !== 0) {
                         $sub->update(['amount' => $amount]);
                     }
+
+                    continue;
+                }
+                // رجّعت علّمته: الاشتراك الموقوف من آخر الشهر الماضي أو بعده بيرجع يشتغل، بدل اشتراك ثاني لنفس الخدمة.
+                $resume = $client->subscriptions()->where('service_type_id', $typeId)
+                    ->whereNotNull('ends_on')
+                    ->where('ends_on', '>=', $today->startOfMonth()->subDay()->toDateString())
+                    ->orderByDesc('ends_on')->first();
+                if ($resume) {
+                    $resume->update(['ends_on' => null, 'amount' => $amount]);
+
                     continue;
                 }
                 $type = \App\Models\ServiceType::query()->find($typeId);
