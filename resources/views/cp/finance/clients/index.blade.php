@@ -279,12 +279,23 @@
     function removedSubs() {
         if (!editing) return [];
         const kept = new Set(subs.on ? subs.rows.map((r) => +r.type) : []);
-        return editing.subs.filter((s) => s.last && !kept.has(+s.type));
+        // بدون أشهر مسجّلة بيطلع كمان إذا إله شهور معلّقة من بدايته لهلأ (29/12/2026).
+        return editing.subs.filter((s) => (s.last || (s.from && s.from <= curP())) && !kept.has(+s.type));
     }
     function stopSugg(s, st) { const next = pPlus(s.last), n = pDim(next); return st.day >= n ? s.amount : Math.round(s.amount / n * st.day * 100) / 100; }
     function stopHtml() {
         return removedSubs().map((s) => {
-            const t = +s.type, next = pPlus(s.last), can = next <= curP();
+            const t = +s.type;
+            if (!s.last) {
+                const st = stopSt[t] || (stopSt[t] = { keep: true });
+                const ms = []; let p = s.from; while (p <= curP()) { ms.push(pLab(p)); p = pPlus(p); }
+                const td = new Date(), today = td.getDate() + '/' + (td.getMonth() + 1) + '/' + td.getFullYear();
+                return `<div class="cl2-stop"><b>«${esc(s.title || typeName(t))}» ما انسجّل إله ولا شهر</b><p class="cl2-stopm">في شهور معلّقة: ${ms.map((x) => N(x)).join('، ')}</p>
+                    <div class="cl-seg" role="group"><button type="button" data-sk="${t}" data-v="1" class="${st.keep ? 'on' : ''}">وقّفه وخلّيهم معلّقين</button><button type="button" data-sk="${t}" data-v="0" class="${st.keep ? '' : 'on'}">احذفه، ما في إشي مستحق</button></div>
+                    <input type="hidden" name="stop[${t}][mode]" value="${st.keep ? 'keep' : 'delete'}">
+                    ${st.keep ? `<div class="cl-field"><label for="sk${t}">آخر يوم شغل</label>${cpDate.html({ id: 'sk' + t, name: `stop[${t}][ends_on]`, value: today, label: 'آخر يوم شغل' })}</div><small>الشهور بتضل ببطاقة «اشتراكات بانتظار التأكيد» عشان تأكدها.</small>` : '<small>الاشتراك بينحذف كله، وما بيضل ولا شهر معلّق.</small>'}</div>`;
+            }
+            const next = pPlus(s.last), can = next <= curP();
             const st = stopSt[t] || (stopSt[t] = { bill: false, day: next === curP() ? new Date().getDate() : pDim(next), manual: false, amount: '' });
             if (!st.manual) st.amount = String(stopSugg(s, st));
             const def = pDim(s.last) + '/' + pLab(s.last);
@@ -351,6 +362,8 @@
         if (t.id === 'clOffOk') { subs.on = false; subs.rows = []; offAsk = false; paintSubs(); check(); return; }
         if (t.id === 'clOffNo') { offAsk = false; paintSubs(); return; }
         if (t.id === 'clAddB') { e.stopPropagation(); addOpen = !addOpen; paintSubs(); return; }
+        const sk = t.closest('[data-sk]');
+        if (sk) { const st = stopSt[+sk.dataset.sk]; if (st) { st.keep = sk.dataset.v === '1'; paintSubs(); } return; }
         const sb = t.closest('[data-sb]');
         if (sb) { const st = stopSt[+sb.dataset.sb]; if (st) { st.bill = sb.dataset.v === '1'; paintSubs(); } return; }
         const a = t.closest('[data-add]');

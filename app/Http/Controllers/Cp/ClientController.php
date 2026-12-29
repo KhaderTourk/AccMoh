@@ -29,7 +29,7 @@ class ClientController extends Controller
             ? \App\Models\ClientSubscription::query()
                 ->whereNull('ends_on')
                 ->withMax('months', 'period')
-                ->orderBy('id')->get(['id', 'client_id', 'service_type_id', 'title', 'amount'])
+                ->orderBy('id')->get(['id', 'client_id', 'service_type_id', 'title', 'amount', 'starts_on'])
                 ->groupBy('client_id')
             : collect();
 
@@ -64,6 +64,7 @@ class ClientController extends Controller
                     'subs' => $subs->get($client->id, collect())->map(fn ($s) => [
                         'id' => $s->id, 'type' => $s->service_type_id, 'title' => $s->title, 'amount' => (float) $s->amount,
                         'last' => $s->months_max_period,
+                        'from' => $s->starts_on?->format('Y-m'),
                     ])->values()->all(),
                     'balances' => $balances,
                     'ils' => (float) $client->outstandingAmount($ils->id),
@@ -406,6 +407,7 @@ class ClientController extends Controller
             'stop' => ['nullable', 'array'],
             'stop.*.ends_on' => DateRange::inputRules(false),
             'stop.*.amount' => ['nullable', 'numeric', 'gte:0'],
+            'stop.*.mode' => ['nullable', 'in:keep,delete'],
         ]);
         $today = \Carbon\CarbonImmutable::today();
         $wanted = collect($request->boolean('subs_on') ? ($data['subs'] ?? []) : [])
@@ -424,13 +426,19 @@ class ClientController extends Controller
                     continue;
                 }
                 $last = $sub->months()->whereNotNull('period')->max('period');
+                $stop = $stops->get($typeId) ?? $stops->get((string) $typeId) ?? [];
                 if (! $last) {
-                    $sub->delete();
+                    // ما انسجّل ولا شهر: بيوقف والشهور بتضل معلّقة للتأكيد، إلا إذا اختار «احذفه» (29/12/2026).
+                    $keepOn = DateRange::normalize($stop['ends_on'] ?? null);
+                    if (($stop['mode'] ?? 'delete') === 'keep' && $keepOn) {
+                        $sub->update(['ends_on' => max($keepOn, $sub->starts_on->toDateString())]);
+                    } else {
+                        $sub->delete();
+                    }
 
                     continue;
                 }
                 // الافتراضي آخر يوم بآخر شهر انسجّل، مش تاريخ اليوم.
-                $stop = $stops->get($typeId) ?? $stops->get((string) $typeId) ?? [];
                 $endsOn = DateRange::normalize($stop['ends_on'] ?? null)
                     ?? \Carbon\CarbonImmutable::createFromFormat('Y-m-d', $last.'-01')->endOfMonth()->toDateString();
                 $endsOn = max($endsOn, $sub->starts_on->toDateString());
