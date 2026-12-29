@@ -70,7 +70,11 @@ class DashboardController extends Controller
             ->limit(8)->get();
 
         $subs = tenantBusinessEnabled()
-            ? ClientSubscriptionController::pending(now()->format('Y-m'))->groupBy(fn ($r) => $r['client']->id)
+            // كل صف شهر واحد، والشهور اللي فاتت فوق تحت «فاتك» (صورة subscriptions-fix v1، 28/12/2026).
+            ? ClientSubscriptionController::pending(now()->format('Y-m'))
+                ->groupBy(fn ($r) => $r['client']->id.'|'.$r['period'])
+                ->sortBy(fn ($rows) => ($rows->first()['closed'] ? '0' : '1').$rows->first()['period'].$rows->first()['client']->directoryLabel())
+                ->groupBy(fn ($rows) => $rows->first()['closed'] ? 'closed' : $rows->first()['period'])
             : collect();
 
         return view('cp.dashboard', [

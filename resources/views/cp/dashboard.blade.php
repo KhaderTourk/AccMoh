@@ -91,14 +91,19 @@
 
     @if($subs->isNotEmpty())
     <section class="bl-sec" id="dbSubs">
-        <div class="bl-sh"><div><h2>اشتراكات {{ now()->month }}/{{ now()->year }} بانتظار التأكيد</h2><small>اكبس على الزبون لتراجع وتأكد.</small></div>
+        <div class="bl-sh"><div><h2>اشتراكات بانتظار التأكيد</h2><small>كل صف شهر واحد. اكبس عليه لتراجع وتأكد.</small></div>
             <a class="bl-tbtn" href="{{ route('cp.subscriptions.confirm') }}">تأكيد الكل</a></div>
-        @foreach($subs as $rows)
-            @php($c = $rows->first()['client'])
-            <a class="bl-lrow db2-row" href="{{ route('cp.clients.show', $c) }}#csSubs">
-                <span class="bl-ldesc"><b>{{ $c->directoryLabel() }}</b><small>{{ $rows->pluck('title')->unique()->join('، ') }}</small></span>
-                <b class="bl-lamt bl-money" dir="ltr">₪ {{ number_format($rows->sum(fn ($r) => (float) $r['amount']), 2) }}</b>
-            </a>
+        @foreach($subs as $group => $months)
+            <div class="bl-lday{{ $group === 'closed' ? ' db2-miss' : '' }}">{{ $group === 'closed' ? 'فاتك · شهور فاتت لسا ما انسجّلت' : 'شهر '.\App\Models\ClientSubscription::periodLabel($group) }}</div>
+            @foreach($months as $rows)
+                @php($r0 = $rows->first())
+                @php($c = $r0['client'])
+                @php($note = $rows->map(fn ($r) => $r['title'].($r['partial'] ? ($r['sub']->ends_on && $r['sub']->ends_on->format('Y-m') === $r['period'] ? ' · آخر شهر' : '').' · '.$r['days'].' يوم من '.$r['inMonth'] : ''))->unique()->join('، '))
+                <a class="bl-lrow db2-row" href="{{ route('cp.clients.show', $c) }}#csSubs">
+                    <span class="bl-ldesc"><b>{{ $c->directoryLabel() }} <span class="db2-pill{{ $r0['closed'] ? ' miss' : '' }}" dir="ltr">{{ $r0['periodLabel'] }}</span></b><small>{{ $note }}</small></span>
+                    <b class="bl-lamt bl-money" dir="ltr">₪ {{ number_format($rows->sum(fn ($r) => (float) $r['amount']), 2) }}</b>
+                </a>
+            @endforeach
         @endforeach
     </section>
     @endif

@@ -91,9 +91,85 @@ class ClientsScreenV2Test extends TestCase
 
         $this->editClient($client, [], false);
 
-        $this->assertSame('2026-11-16', $sub->fresh()->ends_on->toDateString());
+        // آخر يوم بآخر شهر انسجّل، مش تاريخ اليوم (28/12/2026).
+        $this->assertSame('2026-10-31', $sub->fresh()->ends_on->toDateString());
         $this->assertSame($sub->id, $month->fresh()->subscription_id);
         $this->assertSame('2026-10', $month->fresh()->period);
+    }
+
+    protected function subWithMonth(Client $client, string $period, float $amount = 500): ClientSubscription
+    {
+        $sub = ClientSubscription::query()->create([
+            'client_id' => $client->id, 'service_type_id' => $this->type->id, 'title' => $this->type->name,
+            'amount' => $amount, 'currency_id' => $this->ils->id, 'starts_on' => $period.'-01',
+        ]);
+        ClientService::query()->create([
+            'client_id' => $client->id, 'service_type_id' => $this->type->id, 'title' => $this->type->name, 'amount' => $amount,
+            'currency_id' => $this->ils->id, 'service_date' => CarbonImmutable::parse($period.'-01')->endOfMonth()->toDateString(), 'status' => 'completed',
+        ])->forceFill(['subscription_id' => $sub->id, 'period' => $period])->save();
+
+        return $sub;
+    }
+
+    public function test_stopped_client_without_billing_leaves_pending_and_monthly_list(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-28'));
+        $client = Client::query()->create(['name' => 'تكوين', 'is_active' => true]);
+        $sub = $this->subWithMonth($client, '2026-11');
+
+        $this->editClient($client, [], false);
+
+        $this->assertSame('2026-11-30', $sub->fresh()->ends_on->toDateString());
+        $this->assertCount(0, \App\Http\Controllers\Cp\ClientSubscriptionController::pending('2026-12'));
+        $this->assertFalse(\App\Http\Controllers\Cp\ClientSubscriptionController::plansByClient()->has($client->id));
+    }
+
+    public function test_stop_with_billing_records_the_partial_last_month(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-28'));
+        $client = Client::query()->create(['name' => 'سمارت سيلفر', 'is_active' => true]);
+        $sub = $this->subWithMonth($client, '2026-11');
+
+        $this->editClient($client, [], false, ['stop' => [$this->type->id => ['ends_on' => '5/12/2026', 'amount' => '80.65']]]);
+
+        $this->assertSame('2026-12-05', $sub->fresh()->ends_on->toDateString());
+        $dec = $sub->months()->where('period', '2026-12')->first();
+        $this->assertNotNull($dec);
+        $this->assertSame('80.65', $dec->amount);
+        $this->assertCount(0, \App\Http\Controllers\Cp\ClientSubscriptionController::pending('2026-12'));
+        $this->assertFalse(\App\Http\Controllers\Cp\ClientSubscriptionController::plansByClient()->has($client->id));
+    }
+
+    public function test_rechecking_a_recently_stopped_subscription_resumes_it(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-28'));
+        $client = Client::query()->create(['name' => 'هابي تايم', 'is_active' => true]);
+        $sub = $this->subWithMonth($client, '2026-11', 800);
+        $this->editClient($client, [], false);
+        $this->assertNotNull($sub->fresh()->ends_on);
+
+        $this->editClient($client, [['type' => $this->type->id, 'amount' => 800]]);
+
+        $this->assertSame(1, ClientSubscription::query()->count());
+        $this->assertNull($sub->fresh()->ends_on);
+        $this->assertSame(['2026-12'], $sub->fresh()->pendingMonths('2026-12'));
+    }
+
+    public function test_dashboard_lists_each_pending_month_on_its_own_row(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-28'));
+        $client = Client::query()->create(['name' => 'هابي تايم', 'is_active' => true]);
+        ClientSubscription::query()->create([
+            'client_id' => $client->id, 'service_type_id' => $this->type->id, 'title' => $this->type->name,
+            'amount' => 800, 'currency_id' => $this->ils->id, 'starts_on' => '2026-11-01',
+        ]);
+
+        $html = $this->actingAs($this->user)->get(route('cp.dashboard'))->assertOk()->getContent();
+        $this->assertStringContainsString('اشتراكات بانتظار التأكيد', $html);
+        $this->assertStringContainsString('فاتك', $html);
+        $this->assertStringContainsString('11/2026', $html);
+        $this->assertStringContainsString('شهر 12/2026', $html);
+        $this->assertStringNotContainsString('1,600.00', $html);
     }
 
     public function test_full_month_is_dated_on_the_last_day_and_cannot_be_added_twice_by_accident(): void

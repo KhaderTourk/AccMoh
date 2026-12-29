@@ -137,7 +137,7 @@ class ClientSubscriptionController extends Controller
     }
 
     /** بيسجّل خدمة شهر من الاشتراك على كشف الزبون، إذا مش مسجّلة. */
-    protected function recordMonth(ClientSubscription $sub, string $period, string $amount, ClientWorkService $work): bool
+    public function recordMonth(ClientSubscription $sub, string $period, string $amount, ClientWorkService $work): bool
     {
         if (Money::isZero($amount) || $sub->months()->where('period', $period)->exists()) {
             return false;
@@ -334,7 +334,8 @@ class ClientSubscriptionController extends Controller
             ->get()
             ->map(function (ClientSubscription $s) use ($today, $current, $action) {
                 $pending = collect($s->pendingMonths($current))->filter(fn ($p) => $s->isBillable($p, $today))->values();
-                if ($pending->isEmpty() && ! $s->coversMonth($current)) {
+                // الموقوف بيطلع بس إذا إله شهر لسا ما انسجّل، فبيختفي أول ما يتأكد آخر شهر (28/12/2026).
+                if ($pending->isEmpty() && ($s->ends_on || ! $s->coversMonth($current))) {
                     return null;
                 }
 
