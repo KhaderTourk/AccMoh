@@ -140,6 +140,25 @@ class ClientsScreenV2Test extends TestCase
         $this->assertFalse(\App\Http\Controllers\Cp\ClientSubscriptionController::plansByClient()->has($client->id));
     }
 
+    public function test_unchecking_a_subscription_without_months_can_keep_its_pending_months(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-28'));
+        $client = Client::query()->create(['name' => 'روضة طيبة', 'is_active' => true]);
+        $sub = ClientSubscription::query()->create([
+            'client_id' => $client->id, 'service_type_id' => $this->type->id, 'title' => $this->type->name,
+            'amount' => 500, 'currency_id' => $this->ils->id, 'starts_on' => '2026-11-01',
+        ]);
+
+        $this->editClient($client, [], false, ['stop' => [$this->type->id => ['mode' => 'keep', 'ends_on' => '28/12/2026']]]);
+
+        $this->assertSame('2026-12-28', $sub->fresh()->ends_on->toDateString());
+        $this->assertSame(['2026-11', '2026-12'], $sub->fresh()->pendingMonths('2026-12'));
+
+        $this->editClient($client, [['type' => $this->type->id, 'amount' => 500]]);
+        $this->editClient($client, [], false, ['stop' => [$this->type->id => ['mode' => 'delete']]]);
+        $this->assertSame(0, ClientSubscription::query()->count());
+    }
+
     public function test_rechecking_a_recently_stopped_subscription_resumes_it(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-12-28'));
