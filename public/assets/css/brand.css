@@ -1387,3 +1387,7 @@ html.dark .rc-albtn.nv { border-color: var(--bs-muted); }
 .rc-albtn:focus-visible { outline: 2px solid var(--bs-pink); outline-offset: 2px; }
 @media (min-width: 768px) { html.bs-mini .bs-side .bs-due { position: absolute; top: 2px; inset-inline-end: 2px; min-width: 17px; margin: 0; padding: 0 5px; font-size: .65rem; line-height: 17px; } }
 @media (max-width: 640px) { .rc-alr { padding-inline: 12px; gap: 8px; } .rc-albtn { padding: 0 11px; font-size: .8rem; } }
+/* سعر التحويل: بينحسب من المبلغين، للقراءة بس (30/12/2026) */
+.tw-rate { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 14px; border-radius: 12px; background: var(--bs-chip); font-size: .85rem; }
+.tw-rate > span { color: var(--bs-muted); }
+.tw-rate > b { font-size: 1rem; font-variant-numeric: tabular-nums; }
