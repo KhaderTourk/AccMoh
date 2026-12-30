@@ -63,7 +63,6 @@
 (function () {
     const W = @json($wizard);
     const PRESET = @json(isset($wizardFrom) ? (int) $wizardFrom['id'] : null);
-    const RATES = @json(\App\Support\Rates::today());
     const ICON_BACK = @json(view('cp.partials.bs-icon', ['name' => 'back', 'size' => 16])->render());
     const ICON_CHECK = @json(view('cp.partials.bs-icon', ['name' => 'check', 'size' => 12])->render());
     const $ = (id) => document.getElementById(id);
@@ -83,7 +82,7 @@
     function step() { return steps()[S.i]; }
 
     function start(mode) {
-        S = { mode, i: 0, from: null, to: null, send: null, recv: null, amount: '', rate: '', pair: '' };
+        S = { mode, i: 0, from: null, to: null, send: null, recv: null, amount: '', recvAmt: '' };
         // من صفحة الدرج: الدرج محدد من أول (12/11/2026)، و«رجوع» بيرجعك لاختياره.
         if (PRESET && meth(PRESET) && nz(meth(PRESET)).length) { S.from = PRESET; S.i = 1; }
         $('twTitle').textContent = mode === 'move' ? 'تحويل بين الأدراج' : 'تحويل عملات';
@@ -107,22 +106,15 @@
             if (!S.send) S.send = codes.find((c) => c !== 'ILS' && has(c)) || 'ILS';
             if (!S.recv || S.recv === S.send) S.recv = S.send === 'ILS' ? (codes.find((c) => c !== 'ILS') || 'USD') : 'ILS';
         }
-        // سعر الصرف بيتعبّى بسعر اليوم، وبيرجع لسعر اليوم لما تتغيّر العملتين.
-        const pair = S.send + '>' + S.recv;
-        if (S.send !== S.recv && S.pair !== pair) { const t = rateInfo().today; S.rate = t ? String(+t.toFixed(4)) : ''; }
-        S.pair = pair;
     }
 
-    /** سعر الصرف كما بيحكيه الناس: كم شيكل بالدولار/الدينار، أو كم دولار بالدينار. */
+    /** سعر التحويل كما بيحكيه الناس: كم شيكل بالدولار/الدينار، أو كم دولار بالدينار. */
     function rateInfo() {
         const a = S.send, b = S.recv;
         let strong, weak;
         if (a === 'ILS') { strong = b; weak = a; } else if (b === 'ILS') { strong = a; weak = b; } else { strong = (a === 'JOD' || b === 'JOD') ? 'JOD' : a; weak = strong === a ? b : a; }
-        const today = weak === 'ILS' ? RATES[strong] : (RATES[strong] && RATES[weak] ? RATES[strong] / RATES[weak] : null);
-        // «سعر صرف» لما تبيع العملة القوية، و«سعر شراء» لما تشتريها (12/11/2026).
-        const DEF = { USD: 'الدولار', JOD: 'الدينار', ILS: 'الشيكل' };
-        const label = (S.send === strong ? 'سعر صرف ' : 'سعر شراء ') + (DEF[strong] || cur(strong).name) + (weak === 'ILS' ? '' : ' بـ' + (DEF[weak] || cur(weak).name));
-        return { label, mul: S.send === strong, today };
+        // المبلغين بينكتبوا يدوي والسعر بينحسب منهم للعرض بس، ما بينعدّل (30/12/2026).
+        return { label: 'سعر التحويل', mul: S.send === strong, unit: weak };
     }
     function calc() {
         const amt = num(S.amount), fx = S.send !== S.recv;
@@ -131,12 +123,12 @@
         if (!(amt > 0)) err = ' ';
         else if (amt > avail + 0.004) err = 'المبلغ أكتر من المتوفر.';
         if (fx) {
-            const rate = num(S.rate), ri = rateInfo();
-            to = rate > 0 && amt > 0 ? r2(ri.mul ? amt * rate : amt / rate) : NaN;
-            if (!err && !(rate > 0)) err = ' ';
-            if (!err && !(to > 0)) err = 'المبلغ الواصل صغير كتير.';
+            to = r2(num(S.recvAmt));
+            if (!err && !(to > 0)) err = ' ';
         }
-        return { amt: r2(amt), to: fx ? to : r2(amt), fx, err, avail };
+        const ri = fx ? rateInfo() : null;
+        const rate = fx && amt > 0 && to > 0 ? (ri.mul ? to / amt : amt / to) : NaN;
+        return { amt: r2(amt), to: fx ? to : r2(amt), fx, err, avail, rate };
     }
 
     function bar() {
@@ -183,8 +175,9 @@
                 + '<div class="tw-avl"><small class="tw-hint" id="twAvail"></small><button type="button" class="tw-all" data-all>حوّل الكل</button></div>'
                 + (S.mode === 'fx' ? '<button type="button" class="tw-swap" data-swap aria-label="اقلب العملتين" title="اقلب العملتين">⇅</button>' : '')
                 + '<span class="tw-l">' + (S.mode === 'move' ? 'بيوصل' : 'إلى') + '</span>' + seg('recv', S.recv, S.mode === 'fx' ? S.send : null)
-                + (ri ? '<div class="tw-two"><div class="tw-f"><label for="twRate">' + esc(ri.label) + '</label><label class="tw-amt tw-ami" dir="ltr"><i>' + sym(ri.mul ? S.recv : S.send) + '</i><input class="tw-mid" id="twRate" inputmode="decimal" dir="ltr" placeholder="0.00" value="' + esc(S.rate) + '"></label>' + (ri.today ? '<small class="tw-hint">سعر اليوم، بتقدر تغيّره</small>' : '') + '</div>'
-                    + '<div class="tw-f"><label>' + (S.mode === 'move' ? 'بيوصل ' + esc(meth(S.to).name) : 'بتاخد') + '</label><div class="tw-mid tw-out" id="twOut"></div></div></div>' : '')
+                + (ri ? '<span class="tw-l">' + (S.mode === 'move' ? 'المبلغ اللي وصل ' + esc(meth(S.to).name) : 'المبلغ اللي وصل') + '</span>'
+                    + '<label class="tw-amt" dir="ltr"><i>' + sym(S.recv) + '</i><input class="tw-big" id="twRecv" inputmode="decimal" dir="ltr" placeholder="0.00" aria-label="المبلغ اللي وصل" value="' + esc(S.recvAmt) + '"></label>'
+                    + '<div class="tw-rate"><span>' + esc(ri.label) + '، بينحسب لحاله</span><b dir="ltr" id="twRateOut">—</b></div>' : '')
                 + '<small class="tw-hint tw-err" id="twErr"></small>';
             foot.innerHTML = backBtn() + '<button type="button" class="tw-pri" data-next disabled>التالي</button>';
             update();
@@ -197,7 +190,7 @@
         // المراجعة (12/11/2026): اللي طالع واللي واصل بكرتين، وتحتهم الرصيد بعدها كل واحد بسطر.
         const rows = [];
         if (S.mode === 'fx') rows.push(['الدرج', esc(from.name)]);
-        if (c.fx) rows.push([esc(rateInfo().label), '<span dir="ltr">' + esc(String(num(S.rate))) + '</span>']);
+        if (c.fx) rows.push([esc(rateInfo().label), '<span dir="ltr">' + c.rate.toFixed(4) + '</span>']);
         if (S.mode === 'move') {
             rows.push([esc(from.name) + ' بعدها', money(S.send, (from.bal[S.send] || 0) - c.amt)]);
             rows.push([esc(to.name) + ' بعدها', money(S.recv, (to.bal[S.recv] || 0) + c.to)]);
@@ -216,10 +209,9 @@
         const c = calc(), ri = c.fx ? rateInfo() : null;
         $('twAvail').innerHTML = 'متوفر ب' + esc(meth(S.from).name) + ' ' + money(S.send, c.avail);
         const al = $('twBody').querySelector('[data-all]'); if (al) al.hidden = !(c.avail > 0);
-        if ($('twOut')) $('twOut').innerHTML = c.to > 0 ? money(S.recv, c.to) : '—';
+        if ($('twRateOut')) $('twRateOut').textContent = c.rate > 0 ? (cur(ri.unit).symbol || ri.unit) + ' ' + c.rate.toFixed(4) : '—';
         $('twErr').textContent = c.err.trim();
         const nb = $('twFoot').querySelector('[data-next]'); if (nb) nb.disabled = !!c.err;
-        if (ri && $('twOut')) $('twOut').title = ri.label;
     }
 
     function go(k) { const i = steps().indexOf(k); if (i >= 0 && i < S.i) { S.i = i; render(); } }
@@ -240,18 +232,18 @@
             S.i++; render(); return;
         }
         const send = t.closest('[data-send]');
-        if (send) { S.send = send.dataset.send; if (S.mode === 'move' || S.recv === S.send) S.recv = S.mode === 'move' ? S.send : null; render(); return; }
+        if (send) { S.send = send.dataset.send; S.recvAmt = ''; if (S.mode === 'move' || S.recv === S.send) S.recv = S.mode === 'move' ? S.send : null; render(); return; }
         const recv = t.closest('[data-recv]');
-        if (recv && !recv.disabled) { S.recv = recv.dataset.recv; render(); return; }
+        if (recv && !recv.disabled) { S.recv = recv.dataset.recv; S.recvAmt = ''; render(); return; }
         if (t.closest('[data-all]')) { const a = meth(S.from).bal[S.send] || 0; if (a > 0) { S.amount = String(r2(a)); $('twAmt').value = S.amount; update(); } return; }
-        if (t.closest('[data-swap]')) { const a = S.send; S.send = S.recv; S.recv = a; render(); return; }
+        if (t.closest('[data-swap]')) { const a = S.send; S.send = S.recv; S.recv = a; const m = S.amount; S.amount = S.recvAmt; S.recvAmt = m; render(); return; }
         if (t.closest('[data-next]')) { if (!calc().err) { S.i++; render(); } return; }
         if (t.closest('[data-back]')) { S.i = Math.max(0, S.i - 1); render(); return; }
         const chip = t.closest('[data-go]'); if (chip) { go(chip.dataset.go === 'to' ? 'to' : 'from'); }
     });
     $('twBody').addEventListener('input', (e) => {
         if (e.target.id === 'twAmt') S.amount = e.target.value;
-        if (e.target.id === 'twRate') S.rate = e.target.value;
+        if (e.target.id === 'twRecv') S.recvAmt = e.target.value;
         update();
     });
     $('twBody').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const nb = $('twFoot').querySelector('[data-next]'); if (nb && !nb.disabled) nb.click(); } });
